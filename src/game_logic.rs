@@ -252,7 +252,7 @@ pub struct NpcPreset {
     pub loadout: Option<NpcLoadout>,
 }
 
-#[derive(Clone, Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize, PartialEq)]
 pub struct FighterProgression {
     pub attack: String,
     pub speed: String,
@@ -260,7 +260,7 @@ pub struct FighterProgression {
     pub health: String,
 }
 
-#[derive(Clone, Default, Deserialize, Serialize)]
+#[derive(Clone, Default, Deserialize, Serialize, PartialEq)]
 pub struct FighterMasteries {
     #[serde(default)]
     pub attack: i32,
@@ -358,7 +358,7 @@ fn is_false(value: &bool) -> bool {
     !*value
 }
 
-#[derive(Clone, Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize, PartialEq)]
 pub struct FighterPreset {
     #[serde(default, skip_serializing_if = "GearMasterwork::is_empty")]
     pub masterwork: GearMasterwork,

@@ -22,6 +22,16 @@ struct FighterPresetsFile {
     presets: Vec<FighterPreset>,
 }
 
+pub fn bundled_arthur_preset() -> FighterPreset {
+    let bundled: FighterPresetsFile = serde_json::from_str(EMBEDDED_FIGHTER_PRESETS_JSON)
+        .expect("valid bundled fighter presets");
+    bundled
+        .presets
+        .into_iter()
+        .find(|preset| preset.name == "Arthur Du Randt")
+        .expect("bundled Arthur preset")
+}
+
 pub fn load_fighter_presets(path: &str) -> Result<FighterPresetCatalog, String> {
     let data = read_presets(path, EMBEDDED_FIGHTER_PRESETS_JSON)?;
     parse_fighter_presets(&data)
@@ -38,23 +48,12 @@ fn parse_fighter_presets(data: &str) -> Result<FighterPresetCatalog, String> {
         && parsed.presets.iter().any(|p| p.name == "Arthur Du Randt")
     {
         let legacy = [LEGACY_ARTHUR_LEVEL9_JSON, LEGACY_ARTHUR_LEVEL10_JSON].map(|json| {
-            let preset: FighterPreset =
-                serde_json::from_str(json).expect("valid legacy Arthur preset");
-            serde_json::to_value(preset).expect("serializable legacy Arthur preset")
+            serde_json::from_str::<FighterPreset>(json).expect("valid legacy Arthur preset")
         });
-        let bundled: FighterPresetsFile = serde_json::from_str(EMBEDDED_FIGHTER_PRESETS_JSON)
-            .expect("valid bundled fighter presets");
-        let current = bundled
-            .presets
-            .into_iter()
-            .find(|preset| preset.name == "Arthur Du Randt")
-            .expect("bundled Arthur preset");
+        let current = bundled_arthur_preset();
         for preset in &mut parsed.presets {
             // Upgrade only an exact copy of an earlier bundled preset.
-            if preset.name == "Arthur Du Randt"
-                && legacy
-                    .contains(&serde_json::to_value(&*preset).expect("serializable fighter preset"))
-            {
+            if legacy.contains(preset) {
                 *preset = current.clone();
             }
         }

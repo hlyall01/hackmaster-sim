@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 
 pub use armor::load_armor_catalog;
 pub use fighter_presets::{
-    load_fighter_presets, load_fighter_presets_recovering, save_fighter_presets,
+    bundled_arthur_preset, load_fighter_presets, load_fighter_presets_recovering, save_fighter_presets,
 };
 pub use npc_presets::load_npc_presets;
 pub use races::load_races;

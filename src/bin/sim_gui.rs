@@ -397,16 +397,9 @@ impl SimGuiApp {
             damage_plot_iterations: ["10000".to_string(), "10000".to_string()],
             damage_roll_plots: [None, None],
         };
-        app.apply_default_fighter_preset(0, "Arthur Du Randt");
-        app.apply_default_fighter_preset(1, "Volfango Drakos");
-        if let Some(preset) = app
-            .fighter_presets
-            .entries()
-            .iter()
-            .find(|preset| preset.name.eq_ignore_ascii_case("Arthur Du Randt"))
-        {
-            app.ego_tool.use_fighter_preset(preset);
-        }
+        let starting_arthur = cfg!(target_arch = "wasm32").then(data::bundled_arthur_preset);
+        app.apply_default_fighter_preset(0, "Arthur Du Randt", starting_arthur.as_ref());
+        app.apply_default_fighter_preset(1, "Volfango Drakos", None);
         app.tactical_drafts = [
             app.players[0].tactical_policy.clone(),
             app.players[1].tactical_policy.clone(),
@@ -415,27 +408,42 @@ impl SimGuiApp {
         app
     }
 
-    fn apply_default_fighter_preset(&mut self, idx: usize, name: &str) {
-        let preset_id = self
-            .fighter_presets
+    fn apply_default_fighter_preset(
+        &mut self,
+        idx: usize,
+        name: &str,
+        bundled: Option<&FighterPreset>,
+    ) {
+        let saved_id = self.fighter_presets
             .entries()
             .iter()
             .position(|preset| preset.name.eq_ignore_ascii_case(name))
-            .and_then(|index| self.fighter_presets.id_from_index(index));
-        if let Some(id) = preset_id {
-            if let Some(preset) = self.fighter_presets.get(id) {
-                apply_fighter_preset(
-                    &mut self.players[idx],
-                    preset,
-                    &self.weapon_catalog,
-                    &self.armor_catalog,
-                    &self.shield_catalog,
-                    &self.race_catalog,
-                );
-                self.players[idx].fighter_preset = Some(id);
-                self.players[idx].npc_preset = None;
-                self.fighter_preset_names[idx] = preset.name.clone();
-            }
+            .and_then(|index| self.fighter_presets.id_from_index(index))
+            .or_else(|| bundled.map(|preset| self.fighter_presets.push(preset.clone())));
+        let saved = saved_id.and_then(|id| self.fighter_presets.get(id));
+        let Some(preset) = bundled.or(saved) else { return };
+
+        let player = &mut self.players[idx];
+        apply_fighter_preset(
+            player,
+            preset,
+            &self.weapon_catalog,
+            &self.armor_catalog,
+            &self.shield_catalog,
+            &self.race_catalog,
+        );
+        player.npc_preset = None;
+        // A different same-name save remains selectable and must not be bound to this fighter.
+        if bundled.is_some() && saved != Some(preset) {
+            player.fighter_preset = None;
+            player.race_applied = player.race_id.is_some();
+            self.fighter_preset_names[idx].clear();
+        } else {
+            player.fighter_preset = saved_id;
+            self.fighter_preset_names[idx] = preset.name.clone();
+        }
+        if idx == 0 {
+            self.ego_tool.use_fighter_preset(preset);
         }
     }
 
@@ -6994,8 +7002,8 @@ mod tests {
         use hackmaster_sim::core::rng::SimRng;
 
         let mut app = SimGuiApp::new();
-        app.apply_default_fighter_preset(0, "Arthur Du Randt");
-        app.apply_default_fighter_preset(1, "Wren");
+        app.apply_default_fighter_preset(0, "Arthur Du Randt", None);
+        app.apply_default_fighter_preset(1, "Wren", None);
         // Seed 2 gives a five-foot push, seed 4 a miss. A slow return also
         // checks an overdue swing and a swing still on cooldown after closing.
         for (seed, knockback, return_speed, existing_due, expected_swing) in [
@@ -7163,6 +7171,36 @@ mod tests {
             assert!(app.sim.combatants[0].state.magic.armed_echo.is_some());
             assert!(app.sim.combatants[0].state.magic.fatigue.is_none());
             assert!(app.sim.combatants[0].state.magic.primary_recovery_until > 1.0);
+        }
+    }
+
+    #[test]
+    fn web_starting_arthur_uses_the_current_sheet_with_a_saved_roster() {
+        let bundled = data::bundled_arthur_preset();
+        let mut saved = bundled.clone();
+        saved.name = "Arthur du Randt".into();
+        saved.armor_material_tier = 2;
+        saved.strength_pct = 75;
+        let mut app = app_fixture();
+        let id = app.fighter_presets.push(saved.clone());
+        app.apply_default_fighter_preset(0, &bundled.name, Some(&bundled));
+        app.reset_positions();
+
+        let player = &app.players[0];
+        assert_eq!(app.armor_catalog.get(player.armor_id).unwrap().label, "Platemail (Northern)");
+        assert_eq!((player.armor_material_tier, player.strength_pct), (5, 10));
+        assert_eq!(app.sim.combatants[0].sheet.defense.armor_dr, 15);
+        assert!(player.fighter_preset.is_none() && player.race_applied);
+        assert!(app.fighter_preset_names[0].is_empty());
+        assert!(app.fighter_presets.get(id) == Some(&saved));
+
+        app.fighter_presets = Catalog::new(Vec::new());
+        for _ in 0..2 {
+            app.apply_default_fighter_preset(0, &bundled.name, Some(&bundled));
+            assert_eq!(app.fighter_presets.len(), 1);
+            let selected = app.players[0].fighter_preset.unwrap();
+            assert!(app.fighter_presets.get(selected) == Some(&bundled));
+            assert_eq!(app.players[0].armor_material_tier, 5);
         }
     }
 
