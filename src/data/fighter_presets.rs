@@ -12,6 +12,11 @@ const LEGACY_ARTHUR_LEVEL9_JSON: &str = include_str!(concat!(
     "/data/sim/legacy/arthur_level9.json"
 ));
 
+const LEGACY_ARTHUR_LEVEL10_JSON: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/data/sim/legacy/arthur_level10.json"
+));
+
 #[derive(Deserialize, Serialize)]
 struct FighterPresetsFile {
     presets: Vec<FighterPreset>,
@@ -29,14 +34,14 @@ pub fn load_fighter_presets_recovering(path: &str) -> (FighterPresetCatalog, Opt
 fn parse_fighter_presets(data: &str) -> Result<FighterPresetCatalog, String> {
     let mut parsed: FighterPresetsFile =
         serde_json::from_str(data).map_err(|err| err.to_string())?;
-    if parsed
-        .presets
-        .iter()
-        .any(|preset| preset.name == "Arthur Du Randt" && preset.level == 9)
+    if data != EMBEDDED_FIGHTER_PRESETS_JSON
+        && parsed.presets.iter().any(|p| p.name == "Arthur Du Randt")
     {
-        let legacy: FighterPreset =
-            serde_json::from_str(LEGACY_ARTHUR_LEVEL9_JSON).expect("valid legacy Arthur preset");
-        let legacy = serde_json::to_value(legacy).expect("serializable legacy Arthur preset");
+        let legacy = [LEGACY_ARTHUR_LEVEL9_JSON, LEGACY_ARTHUR_LEVEL10_JSON].map(|json| {
+            let preset: FighterPreset =
+                serde_json::from_str(json).expect("valid legacy Arthur preset");
+            serde_json::to_value(preset).expect("serializable legacy Arthur preset")
+        });
         let bundled: FighterPresetsFile = serde_json::from_str(EMBEDDED_FIGHTER_PRESETS_JSON)
             .expect("valid bundled fighter presets");
         let current = bundled
@@ -45,9 +50,10 @@ fn parse_fighter_presets(data: &str) -> Result<FighterPresetCatalog, String> {
             .find(|preset| preset.name == "Arthur Du Randt")
             .expect("bundled Arthur preset");
         for preset in &mut parsed.presets {
-            // Compare every saved field, so personalized level-nine presets remain intact.
+            // Upgrade only an exact copy of an earlier bundled preset.
             if preset.name == "Arthur Du Randt"
-                && serde_json::to_value(&*preset).ok().as_ref() == Some(&legacy)
+                && legacy
+                    .contains(&serde_json::to_value(&*preset).expect("serializable fighter preset"))
             {
                 *preset = current.clone();
             }
@@ -81,14 +87,26 @@ mod tests {
             .push(serde_json::json!({"id":"dodge","rank":1,"weapon":null}));
         let mut renamed = legacy.clone();
         renamed["name"] = "My Arthur".into();
-        let input = serde_json::json!({"presets":[legacy, custom_stats, custom_talent, renamed]});
+        let prior_level10: serde_json::Value =
+            serde_json::from_str(LEGACY_ARTHUR_LEVEL10_JSON).unwrap();
+        let mut custom_gear = prior_level10.clone();
+        custom_gear["armor_material_tier"] = 4.into();
+        let input = serde_json::json!({"presets":[legacy, prior_level10, custom_stats, custom_talent, renamed, custom_gear]});
         let loaded = parse_fighter_presets(&input.to_string()).unwrap();
         let first = &loaded.entries()[0];
         assert_eq!(first.level, 10);
         assert_eq!(first.constitution, 16);
-        assert_eq!(first.strength_pct, 75);
+        assert_eq!(
+            (first.strength_base, first.strength_pct, first.dex_pct),
+            (19, 10, 97)
+        );
+        assert_eq!(first.armor_material_tier, 5);
         assert_eq!(first.progression.health, "V");
-        for index in 1..4 {
+        assert_eq!(
+            serde_json::to_value(first).unwrap(),
+            serde_json::to_value(&loaded.entries()[1]).unwrap()
+        );
+        for index in 2..loaded.entries().len() {
             let expected: FighterPreset =
                 serde_json::from_value(input["presets"][index].clone()).unwrap();
             assert_eq!(

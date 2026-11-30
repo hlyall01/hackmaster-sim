@@ -3582,7 +3582,7 @@
     {
       "id": "remarkability",
       "name": "Remarkability",
-      "description": "Must have at least one ability score (aside from Looks) under 10. Treat each modifier (except saving throws) as 1 better if you have a bonus, or 1 worse if you have a penalty. Reduce all ability scores by 1, aside from Looks. Midlander only.",
+      "description": "Must have at least one ability score (aside from Looks) under 10. Treat each nonzero ability modifier, including Physical, Dodge and Mental saving throw modifiers, as 1 better for a bonus or 1 worse for a penalty. Reduce all ability scores by 1, aside from Looks. Midlander only.",
       "cost_rp": 10,
       "category": "Racials",
       "race_ids": [
@@ -3594,6 +3594,14 @@
           "type": "remarkability"
         }
       ]
+    },
+    {
+      "id": "inner_empire",
+      "name": "Inner Empire",
+      "description": "Double permanent positive and negative fractional adjustments to ability scores.",
+      "category": "Miscellaneous",
+      "max_rank": 1,
+      "effects": []
     },
     {
       "id": "educated",

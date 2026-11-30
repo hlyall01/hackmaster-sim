@@ -12,9 +12,9 @@
       "weapon_masteries": {
         "unarmed": {
           "attack": 1,
-          "damage": 0,
-          "speed": 0,
-          "defense": 1
+          "damage": 1,
+          "speed": 1,
+          "defense": 2
         },
         "axes": {
           "attack": 0,
@@ -38,7 +38,7 @@
           "attack": 0,
           "damage": 0,
           "speed": 0,
-          "defense": 0
+          "defense": 1
         },
         "lashes": {
           "attack": 0,
@@ -56,11 +56,11 @@
           "attack": 0,
           "damage": 0,
           "speed": 0,
-          "defense": 0
+          "defense": 1
         },
         "polearms": {
           "attack": 5,
-          "damage": 4,
+          "damage": 5,
           "speed": 5,
           "defense": 4
         },
@@ -97,10 +97,10 @@
       },
       "base_hp": 10,
       "move_speed": 20.0,
-      "strength_base": 17,
-      "strength_pct": 75,
+      "strength_base": 19,
+      "strength_pct": 10,
       "dex_base": 16,
-      "dex_pct": 4,
+      "dex_pct": 97,
       "intelligence": 12,
       "wisdom": 13,
       "constitution": 16,
@@ -110,7 +110,7 @@
       "armor": "Platemail",
       "shield": "None",
       "weapon_material_tier": 5,
-      "armor_material_tier": 2,
+      "armor_material_tier": 5,
       "projectile_material_tier": 0,
       "shield_material_tier": 0,
       "two_hand_grip": true,
@@ -218,9 +218,20 @@
           "id": "quiet_river",
           "rank": 1,
           "weapon": null
+        },
+        {
+          "id": "inner_empire",
+          "rank": 1,
+          "weapon": null
         }
       ],
-      "default_weapon_style_ids": []
+      "default_weapon_style_ids": [],
+      "racial_talents": {
+        "age_years": 19
+      },
+      "magic": {
+        "body_weight_lbs": 178
+      }
     },
     {
       "name": "Zorya",

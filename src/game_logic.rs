@@ -969,7 +969,7 @@ fn armor_talent_adjustments(
     if modifiers.ignore_armor_speed_penalty && armor.speed_mod != 0 {
         adjustments.speed_mod_bonus -= armor.speed_mod;
     }
-    if modifiers.ignore_armor_initiative_penalty && armor.initiative_mod < 0 {
+    if modifiers.ignore_armor_initiative_penalty && armor.initiative_mod > 0 {
         adjustments.initiative_mod_bonus -= armor.initiative_mod;
     }
     if modifiers.armor_dr_bonus_armored != 0 {
@@ -4976,6 +4976,7 @@ fn apply_remarkability_modifier_adjustments(mods: &mut AbilityDerived) {
     mods.dexterity.initiative = improve_nonzero_modifier(mods.dexterity.initiative);
     mods.dexterity.attack = improve_nonzero_modifier(mods.dexterity.attack);
     mods.dexterity.defense = improve_nonzero_modifier(mods.dexterity.defense);
+    mods.dexterity.dodge_save = improve_nonzero_modifier(mods.dexterity.dodge_save);
     mods.dexterity.feat_of_agility = improve_nonzero_modifier(mods.dexterity.feat_of_agility);
 
     mods.intelligence.attack = improve_nonzero_modifier(mods.intelligence.attack);
@@ -4986,9 +4987,11 @@ fn apply_remarkability_modifier_adjustments(mods: &mut AbilityDerived) {
     mods.wisdom.initiative = improve_nonzero_modifier(mods.wisdom.initiative);
     mods.wisdom.lp_bonus = improve_nonzero_modifier(mods.wisdom.lp_bonus);
     mods.wisdom.defense = improve_nonzero_modifier(mods.wisdom.defense);
+    mods.wisdom.mental_save = improve_nonzero_modifier(mods.wisdom.mental_save);
     mods.wisdom.base_ff = improve_nonzero_modifier(mods.wisdom.base_ff);
 
     mods.constitution.base_ff = improve_nonzero_modifier(mods.constitution.base_ff);
+    mods.constitution.physical_save = improve_nonzero_modifier(mods.constitution.physical_save);
 
     mods.looks.charisma = improve_nonzero_modifier(mods.looks.charisma);
     mods.looks.honor = improve_nonzero_modifier(mods.looks.honor);
@@ -6724,7 +6727,7 @@ mod tests {
     }
 
     #[test]
-    fn remarkability_adjusts_ability_modifiers_but_not_saves() {
+    fn remarkability_adjusts_ability_modifiers_including_saves() {
         let (weapons, armor, shields) = sample_catalogs();
         let talents = sample_talents();
         let weapon_id = weapon_id_matching(&weapons, |weapon| weapon.name == "Halberd");
@@ -6744,6 +6747,21 @@ mod tests {
         let remarkable = build_character(&player, &weapons, &armor, &shields, &talents);
 
         let adjusted_modifiers = [
+            (
+                "Dodge save",
+                baseline.ability_mods.dexterity.dodge_save,
+                remarkable.ability_mods.dexterity.dodge_save,
+            ),
+            (
+                "Mental save",
+                baseline.ability_mods.wisdom.mental_save,
+                remarkable.ability_mods.wisdom.mental_save,
+            ),
+            (
+                "Physical save",
+                baseline.ability_mods.constitution.physical_save,
+                remarkable.ability_mods.constitution.physical_save,
+            ),
             (
                 "strength damage",
                 baseline.ability_mods.strength.damage,
@@ -6808,19 +6826,6 @@ mod tests {
         for (label, before, after) in adjusted_modifiers {
             assert_eq!(after, improve_nonzero_modifier(before), "{label}");
         }
-
-        assert_eq!(
-            remarkable.ability_mods.dexterity.dodge_save,
-            baseline.ability_mods.dexterity.dodge_save
-        );
-        assert_eq!(
-            remarkable.ability_mods.wisdom.mental_save,
-            baseline.ability_mods.wisdom.mental_save
-        );
-        assert_eq!(
-            remarkable.ability_mods.constitution.physical_save,
-            baseline.ability_mods.constitution.physical_save
-        );
     }
 
     #[test]
@@ -8802,9 +8807,8 @@ mod tests {
         let (weapons, armor, shields) = sample_catalogs();
         let talents = sample_talents();
         let weapon_id = one_handed_weapon_id(&weapons);
-        let Some((armor_id, armor_entry)) = find_armor_opt(&armor, |a| a.initiative_mod < 0) else {
-            return;
-        };
+        let (armor_id, armor_entry) = find_armor_opt(&armor, |a| a.initiative_mod > 0)
+            .expect("sample armor with an initiative penalty");
         let mut player = base_player(weapon_id);
         player.armor_id = armor_id;
         add_talent(&mut player, "armor_focus", None);

@@ -5657,9 +5657,9 @@ fn apply_fighter_preset(
     player.base_hp = preset.base_hp;
     player.move_speed = preset.move_speed;
     player.strength_base = preset.strength_base;
-    player.strength_pct = game_logic::normalize_percentile(preset.strength_pct);
+    player.strength_pct = preset.strength_pct;
     player.dex_base = preset.dex_base;
-    player.dex_pct = game_logic::normalize_percentile(preset.dex_pct);
+    player.dex_pct = preset.dex_pct;
     player.intelligence = preset.intelligence;
     player.wisdom = preset.wisdom;
     player.constitution = preset.constitution;
@@ -5975,10 +5975,7 @@ fn ability_percentile_editor(
             id,
             format!("{:02}", percentile),
             &mut selection,
-            [
-                (1u8, "01".to_string(), true),
-                (51u8, "51".to_string(), true),
-            ],
+            (1u8..=100).map(|value| (value, format!("{value:02}"), true)),
         );
         *percentile = selection;
     });
@@ -7143,17 +7140,34 @@ mod tests {
         let p = &app.players[0];
         assert_eq!(p.name, "Arthur Du Randt");
         let stored = app.fighter_presets.entries().iter().find(|p| p.name == "Arthur Du Randt").unwrap();
-        assert_eq!((stored.strength_pct, stored.dex_pct), (75, 4));
-        // The editor represents fractional ability scores by their low/high table bands.
-        assert_eq!((p.level, p.strength_base, p.strength_pct, p.intelligence), (10, 17, game_logic::normalize_percentile(75), 12));
-        assert_eq!((p.wisdom, p.dex_base, p.dex_pct, p.constitution, p.looks, p.charisma), (13, 16, game_logic::normalize_percentile(4), 16, 8, 8));
+        assert_eq!((stored.strength_pct, stored.dex_pct), (10, 97));
+        assert_eq!((p.level, p.strength_base, p.strength_pct, p.intelligence), (10, 19, 10, 12));
+        assert_eq!((p.wisdom, p.dex_base, p.dex_pct, p.constitution, p.looks, p.charisma), (13, 16, 97, 16, 8, 8));
         assert_eq!(p.progression.health, ProgressionTier::V);
-        assert_eq!(p.mastery(WeaponGroup::Unarmed).attack, 1);
-        assert_eq!(p.mastery(WeaponGroup::Unarmed).defense, 1);
-        assert!(p.talents.iter().any(|t| t.id == "remarkability"));
+        assert_eq!((p.weapon_material_tier, p.armor_material_tier), (5, 5));
+        assert_eq!((p.racial_talents.age_years, p.magic.body_weight_lbs), (19, 178));
+        let unarmed = p.mastery(WeaponGroup::Unarmed);
+        assert_eq!((unarmed.attack, unarmed.damage, unarmed.speed, unarmed.defense), (1, 1, 1, 2));
+        assert_eq!(p.mastery(WeaponGroup::Ensnaring).defense, 1);
+        assert_eq!(p.mastery(WeaponGroup::SmallSwords).defense, 1);
+        let polearms = p.mastery(WeaponGroup::Polearms);
+        assert_eq!((polearms.attack, polearms.damage, polearms.speed, polearms.defense), (5, 5, 5, 4));
+        let fighter = &app.sim.combatants[0];
+        let sheet = &fighter.sheet;
+        assert_eq!((sheet.vitals.max_hp, sheet.vitals.threshold_of_pain), (71, 29));
+        assert_eq!((sheet.vitals.trauma_die_sides, sheet.vitals.constitution / 2), (12, 8));
+        assert_eq!((sheet.offense.weapon.name.as_str(), sheet.defense.armor_dr), ("Halberd", 15));
+        assert_eq!(sheet.offense.weapon.speed, 7.0);
+        let saves = fighter.magic.saves;
+        assert_eq!((saves.physical, saves.dodge, saves.mental), (3, 3, 2));
+        let summary = game_logic::player_summary(p, &app.weapon_catalog, &app.armor_catalog,
+            &app.shield_catalog, &app.talent_catalog);
+        assert_eq!(summary.roll.attack_bonus, 21);
+        assert_eq!(summary.defense.melee_roll_label, "Defense roll (melee): d20p + 11");
+        assert_eq!(sheet.offense.weapon.armor_penetration, 2);
+        assert_eq!(summary.derived.initiative_mod, 0);
+        assert_eq!(summary.roll.strength_damage, 19); // The halberd's dice expression adds another +3.
         assert!(p.talents.iter().any(|t| t.id == "quiet_river"));
-        assert_eq!(app.sim.combatants[0].sheet.vitals.max_hp, 71);
-        assert_eq!(app.sim.combatants[0].sheet.vitals.threshold_of_pain, 29);
     }
 
     #[test]
