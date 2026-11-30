@@ -5910,7 +5910,8 @@ fn render_race_selector(
                 "Changing race updates ability scores, base HP and knockback, and removes ineligible talents."
             );
             searchable_select(
-                ui, (id_prefix, "race"), current.map_or("None", |r| r.name.as_str()), &mut selection,
+                ui, (id_prefix, "race", &player.race_id),
+                current.map_or("None", |r| r.name.as_str()), &mut selection,
                 std::iter::once((None, "None".to_string(), true))
                     .chain(races.iter().enumerate().map(|(i, r)| (Some(i), r.name.clone(), true))),
             )
