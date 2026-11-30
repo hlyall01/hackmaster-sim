@@ -15,11 +15,6 @@ pub struct DamageExprCache {
 }
 
 impl DamageExprCache {
-    /// Signed terms added to the whole roll. Offsets inside a minimum die stay with the die.
-    pub fn flat_modifier(&self) -> i32 {
-        self.expression.flat_modifier()
-    }
-
     pub(crate) fn with_multiplied_dice(&self, multiplier: i32) -> &Self {
         let multiplier = multiplier.clamp(1, 3);
         if multiplier == 1 { return self; }
