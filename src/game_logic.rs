@@ -1,5 +1,7 @@
 pub mod simulation_jobs;
 pub mod roll_macros;
+pub mod masterwork;
+use masterwork::{GearMasterwork, WeaponMasterwork, ShieldMasterwork};
 mod spells;
 pub use spells::{SpellAction, apply_spell_action, echo_status_lines, spell_editor_summary};
 use crate::character::{
@@ -52,6 +54,7 @@ pub type TalentCatalog = Catalog<TalentTag, TalentSpec>;
 
 #[derive(Clone)]
 pub struct WeaponPreset {
+    pub weight_lbs: f32,
     pub name: String,
     pub price_gp: u32,
     pub group: WeaponGroup,
@@ -79,6 +82,7 @@ pub enum WeaponSize {
     Small,
     Medium,
     Large,
+    Huge,
 }
 
 impl WeaponSize {
@@ -86,7 +90,7 @@ impl WeaponSize {
         match self {
             WeaponSize::Small => 2.0,
             WeaponSize::Medium => 3.0,
-            WeaponSize::Large => 4.0,
+            WeaponSize::Large | WeaponSize::Huge => 4.0,
         }
     }
 }
@@ -158,7 +162,7 @@ pub const CALLED_SHOT_TARGET_DEFENSE_BONUS_HEAVY: i32 = 16;
 
 pub fn weapon_allows_two_handed_mode(weapon: &WeaponPreset) -> bool {
     weapon.handedness == WeaponHandedness::OneHanded
-        && matches!(weapon.size, WeaponSize::Medium | WeaponSize::Large)
+        && matches!(weapon.size, WeaponSize::Medium | WeaponSize::Large | WeaponSize::Huge)
 }
 
 fn effective_two_hand_grip(weapon: &WeaponPreset, two_hand_grip: bool) -> bool {
@@ -350,6 +354,8 @@ fn is_false(value: &bool) -> bool {
 
 #[derive(Clone, Deserialize, Serialize)]
 pub struct FighterPreset {
+    #[serde(default, skip_serializing_if = "GearMasterwork::is_empty")]
+    pub masterwork: GearMasterwork,
     #[serde(default, skip_serializing_if = "TacticalPolicy::is_default")]
     pub tactical_policy: TacticalPolicy,
     #[serde(
@@ -453,6 +459,8 @@ pub struct MiscRollModifiers {
 #[derive(Clone, PartialEq)]
 #[derive(serde::Serialize, serde::Deserialize)]
 pub struct PlayerConfig {
+    #[serde(default, skip_serializing_if = "GearMasterwork::is_empty")]
+    pub masterwork: GearMasterwork,
     pub magic: crate::core::magic::MagicLoadout,
     pub name: String,
     pub level: u8,
@@ -533,6 +541,7 @@ impl PlayerConfig {
     pub fn new(name: &str, weapon_id: WeaponId) -> Self {
         Self {
             name: name.to_string(),
+            masterwork: GearMasterwork::default(),
             magic: crate::core::magic::MagicLoadout::default(),
             level: 1,
             progression: Progression::default(),
@@ -2039,9 +2048,12 @@ pub fn weapon_style_compatible_with_loadout(
     let Some(weapon) = weapon_catalog.get(player.weapon_id) else {
         return false;
     };
+    let weapon = &*player.masterwork.weapon(&weapon.name, false).apply(weapon);
     let offhand = player
         .offhand_weapon_id
-        .and_then(|weapon_id| weapon_catalog.get(weapon_id));
+        .and_then(|weapon_id| weapon_catalog.get(weapon_id))
+        .map(|w| player.masterwork.weapon(&w.name, true).apply(w));
+    let offhand = offhand.as_deref();
     let armor = armor_catalog
         .get(player.armor_id)
         .and_then(|entry| entry.armor.as_ref());
@@ -3474,8 +3486,11 @@ pub fn called_shot_target_defense_bonus_against_target(
     } else {
         armor_catalog
             .get(target.armor_id)
-            .and_then(|entry| entry.armor.as_ref())
-            .map(|armor| armor.armor_type)
+            .and_then(|entry| {
+                let mut armor = entry.armor.clone()?;
+                target.masterwork.armor_for(&entry.label).apply(&mut armor);
+                Some(armor.armor_type)
+            })
             .unwrap_or(ArmorType::None)
     };
     called_shot_target_defense_bonus_for_armor_type(attacker, target_armor_type)
@@ -4112,26 +4127,6 @@ where
     }
 }
 
-fn estimated_gear_weight(character: &Character) -> Option<u32> {
-    let mut total = 0.0f32;
-    if let Some(weapon) = character.equipment.weapon.as_ref() {
-        total += weapon.reach_ft;
-    }
-    if let Some(shield) = character.equipment.shield.as_ref() {
-        total += match shield.name.as_str() {
-            "Buckler" => 2.0,
-            "Small Shield" => 3.0,
-            "Medium Shield" => 6.0,
-            "Large Shield" => 10.0,
-            _ => 5.0,
-        };
-    }
-    if let Some(armor) = character.equipment.armor.as_ref() {
-        total += armor.weight_lbs;
-    }
-    (total > 0.0).then_some(total as u32)
-}
-
 pub fn derived_stat_breakdowns(
     player: &PlayerConfig,
     weapon_catalog: &WeaponCatalog,
@@ -4149,6 +4144,8 @@ pub fn derived_stat_breakdowns(
 
     let modifiers = resolve_talent_modifiers(player, talent_catalog, weapon_catalog);
     let weapon = weapon_for_player_with_modifiers(player, weapon_catalog, &modifiers);
+    let quality = player.masterwork.weapon(&weapon.name, false);
+    let weapon = &*quality.apply(weapon);
     let weapon_id = weapon_id_for_player_with_modifiers(player, weapon_catalog, &modifiers);
     let character = build_character(
         player,
@@ -4789,14 +4786,14 @@ pub fn derived_stat_breakdowns(
     breakdowns.insert(DerivedStatId::CarryCapacity, carry);
 
     let mut load = StatBreakdown::new(summary.derived.load_category);
-    if let Some(weight) = estimated_gear_weight(&character) {
-        load.add_text(format!("{weight} lb"), "Estimated equipped gear weight");
+    if let Some(weight) = character.total_gear_weight() {
+        load.add_text(format!("{weight} lb"), "Equipped gear weight");
     }
     load.add_text(
         format!("{:?}", summary.derived.carry_capacity),
         "Strength carry thresholds",
     );
-    load.note("Load is the band containing the current estimated gear weight.");
+    load.note("Load is the band containing the current equipped gear weight.");
     breakdowns.insert(DerivedStatId::LoadCategory, load);
 
     let mainhand_shield_damage = combatant
@@ -4815,6 +4812,7 @@ pub fn derived_stat_breakdowns(
         player.offhand_weapon_id,
     ) {
         if let Some(offhand_weapon) = weapon_catalog.get(offhand_id) {
+            let offhand_weapon = &*player.masterwork.weapon(&offhand_weapon.name, true).apply(offhand_weapon);
             let attack_mastery = effective_attack_mastery(player, offhand_weapon);
             let damage_mastery = effective_damage_mastery(player, offhand_weapon);
             let offhand_speed_mastery = effective_speed_mastery(player, offhand_weapon);
@@ -4920,6 +4918,12 @@ pub fn derived_stat_breakdowns(
     breakdowns
 }
 
+pub fn combat_die_label(combatant: &Combatant, sides: i32, masterwork: bool) -> String {
+    let falling_sun = combatant.apply_i32(sim::StatIdI32::FlagFallingSunStyle, 0) > 0;
+    let threshold = sim::combat::penetration_threshold(sides, falling_sun, masterwork);
+    if threshold < sides { format!("d{sides}p ({threshold}+ penetrates)") } else { format!("d{sides}p") }
+}
+
 fn defense_display_summary(
     player: &PlayerConfig,
     combatant: &Combatant,
@@ -4934,20 +4938,22 @@ fn defense_display_summary(
             || combatant.sheet.offense.weapon.two_hand_grip) {
         " (+4 on first melee defense, restored by attacking)"
     } else { "" };
+    let melee_die = combat_die_label(combatant, preview.melee_die,
+        sim::combat::defense_penetrates_early(combatant, false, shield_bonus.is_some()));
     let melee_roll_label = if let Some(shield) = shield_bonus {
-        format!("Defense roll (melee): d{}p + {} + {shield}{weapon_note}",
-            preview.melee_die, melee_bonus + 4)
+        format!("Defense roll (melee): {melee_die} + {} + {shield}{weapon_note}", melee_bonus + 4)
     } else {
-        format!("Defense roll (melee): d{}p + {}{weapon_note}", preview.melee_die, melee_bonus)
+        format!("Defense roll (melee): {melee_die} + {melee_bonus}{weapon_note}")
     };
-    let mut ranged_roll_label = if shield_bonus.is_some() {
-        format!("Defense roll (ranged): d{}p + {} (cover cap applies)",
-            preview.ranged_stationary_die, preview.ranged_bonus)
+    let ranged_early = sim::combat::defense_penetrates_early(combatant, true, preview.ranged_uses_shield);
+    let stationary = combat_die_label(combatant, preview.ranged_stationary_die, ranged_early);
+    let mut ranged_roll_label = if preview.ranged_uses_shield {
+        format!("Defense roll (ranged): {stationary} + {} (cover cap applies)", preview.ranged_bonus)
     } else {
         let adjustment = if preview.ranged_bonus == 0 { String::new() }
             else { format!(" {:+}", preview.ranged_bonus) };
-        format!("Defense roll (ranged): d{}p if stationary, else d{}p{adjustment}",
-            preview.ranged_stationary_die, preview.ranged_moving_die)
+        let moving = combat_die_label(combatant, preview.ranged_moving_die, ranged_early);
+        format!("Defense roll (ranged): {stationary} if stationary, else {moving}{adjustment}")
     };
     if combatant.sheet.maneuvers.mounted {
         ranged_roll_label.push_str(" (mounted)");
@@ -5036,7 +5042,10 @@ fn build_character_with_modifiers(
     modifiers: &TalentModifiers,
 ) -> Character {
     let weapon_preset = weapon_for_player_with_modifiers(player, weapon_catalog, modifiers);
+    let quality = player.masterwork.weapon(&weapon_preset.name, false);
+    let weapon_preset = &*quality.apply(weapon_preset);
     let weapon = Weapon {
+        weight_lbs: weapon_preset.weight_lbs,
         name: weapon_preset.name.clone(),
         group: weapon_preset.group,
         speed: weapon_preset.speed,
@@ -5045,9 +5054,11 @@ fn build_character_with_modifiers(
         armor_pen: weapon_preset.armor_pen,
         defense_bonus_always: weapon_preset.defense_bonus_always,
     };
-    let armor = armor_catalog
-        .get(player.armor_id)
-        .and_then(|entry| entry.armor.clone());
+    let armor = armor_catalog.get(player.armor_id).and_then(|entry| {
+        let mut armor = entry.armor.clone()?;
+        player.masterwork.armor_for(&entry.label).apply(&mut armor);
+        Some(armor)
+    });
     let armor = armor.map(|armor| apply_armor_material_tier(armor, player.armor_material_tier));
     let shield = shield_catalog
         .get(player.shield_id)
@@ -5069,12 +5080,19 @@ fn build_character_with_modifiers(
         talent_catalog,
         weapon_catalog,
     ) {
-        shield.map(|shield| apply_shield_material_tier(shield, player.shield_material_tier))
+        shield.map(|mut shield| {
+            if let Some(quality) = player.masterwork.shields.get(&shield.name) { quality.apply(&mut shield); }
+            apply_shield_material_tier(shield, player.shield_material_tier)
+        })
     } else {
         None
     };
 
+    let offhand_weight_lbs = player.offhand_weapon_id.and_then(|id| weapon_catalog.get(id))
+        .filter(|_| player.defensive_dualwielding || player.offensive_dualwielding || evonia_offhand_allowed(player, weapon_preset))
+        .map_or(0.0, |offhand| player.masterwork.weapon(&offhand.name, true).apply(offhand).weight_lbs);
     let equipment = Equipment {
+        offhand_weight_lbs,
         weapon: Some(weapon),
         shield,
         armor,
@@ -5138,6 +5156,8 @@ fn build_combatant_profile(
         npc_loadout.map_or(&[], |loadout| loadout.talents.as_slice()),
     );
     let weapon_preset = weapon_for_player_with_modifiers(player, weapon_catalog, &modifiers);
+    let quality = player.masterwork.weapon(&weapon_preset.name, false);
+    let weapon_preset = &*quality.apply(weapon_preset);
     let weapon_id = weapon_id_for_player_with_modifiers(player, weapon_catalog, &modifiers);
     let character = build_character_with_modifiers(
         player,
@@ -5194,6 +5214,9 @@ fn build_combatant_profile(
         .as_ref()
         .map(|armor| matches!(armor.armor_type, ArmorType::Heavy))
         .unwrap_or(false);
+    let armor_quality = armor_catalog.get(player.armor_id)
+        .filter(|entry| entry.armor.is_some())
+        .map(|entry| player.masterwork.armor_for(&entry.label)).unwrap_or_default();
     let armor_type = character
         .equipment
         .armor
@@ -5426,7 +5449,7 @@ fn build_combatant_profile(
     } else {
         None
     };
-    let mut crit_severity_bonus = modifiers.crit_severity_bonus_for_group(weapon_preset.group);
+    let mut crit_severity_bonus = modifiers.crit_severity_bonus_for_group(weapon_preset.group) + quality.critical_bonus();
     let primary_uses_projectiles =
         uses_projectiles(&weapon_preset.name, weapon_preset.ammunition.is_some());
     let (material_attack_bonus, material_damage_bonus) = material_bonuses(
@@ -5563,7 +5586,7 @@ fn build_combatant_profile(
         threshold_of_pain = preset.top.max(1);
         crit_min_roll = 20;
         crit_min_roll_ranged = None;
-        crit_severity_bonus = 0;
+        crit_severity_bonus = quality.critical_bonus();
         if npc_loadout.is_some() {
             // DEF is the complete ready melee roll bonus. Keep the shield's
             // contribution separate so breaking it still removes its protection.
@@ -5636,6 +5659,8 @@ fn build_combatant_profile(
     if offensive_dualwielding || evonia {
         if let Some(offhand_id) = player.offhand_weapon_id {
             if let Some(offhand_preset) = weapon_catalog.get(offhand_id) {
+                let offhand_quality = player.masterwork.weapon(&offhand_preset.name, true);
+                let offhand_preset = &*offhand_quality.apply(offhand_preset);
                 if offhand_preset.handedness == WeaponHandedness::OneHanded {
                     storm_of_blades = modifiers.storm_of_blades_style
                         && is_one_handed_sword(weapon_preset)
@@ -5711,7 +5736,7 @@ fn build_combatant_profile(
                         None
                     };
                     let offhand_crit_severity_bonus =
-                        modifiers.crit_severity_bonus_for_group(offhand_preset.group);
+                        modifiers.crit_severity_bonus_for_group(offhand_preset.group) + offhand_quality.critical_bonus();
                     let offhand_is_unarmed = offhand_preset.group == WeaponGroup::Unarmed;
                     let offhand_is_small = matches!(offhand_preset.size, WeaponSize::Small);
                     let offhand_knockback_adjustment = kanian_impaler_knockback_adjustment(
@@ -5722,6 +5747,8 @@ fn build_combatant_profile(
                         attack_bonus: offhand_attack_bonus,
                         strength_damage: offhand_strength_damage,
                         weapon: Arc::new(WeaponProfile {
+                            attack_penetrates_early: offhand_quality == WeaponMasterwork::AttackPenetration,
+                            choose_fumble: offhand_quality == WeaponMasterwork::FumbleChoice,
                             is_iron: player.offhand_iron_weapon,
                             ranged_styles: ranged_style_profile(player, &modifiers, offhand_preset),
                             name: offhand_preset.name.clone(),
@@ -5994,6 +6021,11 @@ fn build_combatant_profile(
         );
     }
     crit_min_roll = reaper_critical_min(&modifiers, weapon_preset, crit_min_roll);
+    let offhand_defense_penetration = (defensive_dualwielding || offensive_dualwielding || evonia)
+        && player.offhand_weapon_id.and_then(|id| weapon_catalog.get(id)).is_some_and(|w|
+            player.masterwork.weapon(&w.name, true) == WeaponMasterwork::DefensePenetration);
+    let shield_defense_penetration = shield_data.is_some_and(|s|
+        player.masterwork.shields.get(&s.name) == Some(&ShieldMasterwork::DefensePenetration));
     let sheet = CombatantSheet {
         name,
         offense: OffenseProfile {
@@ -6003,6 +6035,8 @@ fn build_combatant_profile(
             strength_damage_base,
             unarmed_damage_bonus,
             weapon: Arc::new(WeaponProfile {
+                attack_penetrates_early: quality == WeaponMasterwork::AttackPenetration,
+                choose_fumble: quality == WeaponMasterwork::FumbleChoice,
                 is_iron: player.iron_weapon,
                 ranged_styles: ranged_style_profile(player, &modifiers, weapon_preset),
                 name: weapon_name,
@@ -6011,7 +6045,7 @@ fn build_combatant_profile(
                 shield_damage_expr,
                 shield_damage_expr_cache,
                 armor_penetration: if one_path && !player.one_path_piercing {
-                    5
+                    5 + i32::from(quality == WeaponMasterwork::DrPenetration)
                 } else {
                     armor_penetration
                 },
@@ -6066,16 +6100,19 @@ fn build_combatant_profile(
             offhand: offhand_profile,
         },
         defense: DefenseProfile {
+            weapon_penetrates_early: quality == WeaponMasterwork::DefensePenetration || offhand_defense_penetration,
+            shield_penetrates_early: shield_defense_penetration,
+            covered_crit_reduction: armor_quality.critical_reduction(),
             defense_mod,
             ranged_defense_mod,
             dex_defense_bonus,
             feat_of_agility: character.ability_mods.dexterity.feat_of_agility,
-            armor_feat_of_agility_penalty: match armor_type {
+            armor_feat_of_agility_penalty: armor_quality.skill_penalty(match armor_type {
                 ArmorType::None => 0,
                 ArmorType::Light => 10,
                 ArmorType::Medium => 15,
                 ArmorType::Heavy => 20,
-            },
+            }, armor_type),
             precognition: modifiers.precognition,
             prescience: modifiers.prescience,
             eyesmite: modifiers.eyesmite,
@@ -6322,19 +6359,11 @@ pub fn stop_distance_for_players(
     weapon_catalog: &WeaponCatalog,
     talent_catalog: &TalentCatalog,
 ) -> f32 {
-    let melee_reach_from_label = |label: &str| {
-        if !label.contains('/') {
-            return None;
-        }
-        let reach_token = label.split('/').next().unwrap_or("").trim();
-        reach_token
-            .split_whitespace()
-            .next()
-            .and_then(|token| token.parse::<f32>().ok())
-    };
     let reach_for_player = |player: &PlayerConfig| {
         let modifiers = resolve_talent_modifiers(player, talent_catalog, weapon_catalog);
         let weapon = weapon_for_player_with_modifiers(player, weapon_catalog, &modifiers);
+        let quality = player.masterwork.weapon(&weapon.name, false);
+        let weapon = &*quality.apply(weapon);
         let weapon_id = weapon_id_for_player_with_modifiers(player, weapon_catalog, &modifiers);
         let reach_bonus = modifiers.reach_bonus_for_group(weapon.group) as f32
             + modifiers.weapon_reach_flat_bonus_for_weapon(weapon_id);
@@ -6345,12 +6374,7 @@ pub fn stop_distance_for_players(
                 0.0
             };
         let reach_multiplier = modifiers.reach_multiplier_for_weapon(weapon_id);
-        let base_reach = if is_ranged_weapon(weapon) {
-            melee_reach_from_label(&weapon.reach_label).unwrap_or(1.0)
-        } else {
-            weapon.reach_ft
-        };
-        ((base_reach + reach_bonus + armeroci_reach_bonus) * reach_multiplier
+        ((weapon.reach_ft + reach_bonus + armeroci_reach_bonus) * reach_multiplier
             - if one_path_active(&modifiers, player, weapon) {
                 1.5
             } else {

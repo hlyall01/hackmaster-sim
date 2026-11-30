@@ -89,10 +89,10 @@ pub fn resolve_player_stats(
     drawing_player.active_weapon_style_ids = None;
     let drawing =
         resolve_player_stats_single_setup(&drawing_player, weapons, armor, shields, npcs, talents);
-    let draw_seconds = weapons.get(player.weapon_id).map_or(0.0, |w| match w.size {
+    let draw_seconds = weapons.get(player.weapon_id).map_or(0.0, |w| match player.masterwork.weapon(&w.name, false).apply(w).size {
         WeaponSize::Small => 0.0,
         WeaponSize::Medium => 1.0,
-        WeaponSize::Large => 2.0,
+        WeaponSize::Large | WeaponSize::Huge => 2.0,
     });
     let setups = Arc::new(sim::WeaponSetups {
         melee: melee.combatant.clone(),

@@ -135,6 +135,8 @@ impl WeaponProfile {
 
 #[derive(Clone, Debug)]
 pub struct WeaponProfile {
+    pub attack_penetrates_early: bool,
+    pub choose_fumble: bool,
     pub is_iron: bool,
     pub ranged_styles: super::RangedStyleProfile,
     pub name: String,
@@ -312,6 +314,9 @@ pub struct OffhandProfile {
 
 #[derive(Clone, Debug)]
 pub struct DefenseProfile {
+    pub weapon_penetrates_early: bool,
+    pub shield_penetrates_early: bool,
+    pub covered_crit_reduction: i32,
     pub defense_mod: i32,
     pub ranged_defense_mod: i32,
     pub dex_defense_bonus: i32,
@@ -497,6 +502,8 @@ pub struct TacticalEvent {
 
 #[derive(Clone, Debug)]
 pub struct AttackRollBreakdown {
+    /// Sorted, with the automated choice first. Both faces remain available for table play.
+    pub fumble_rolls: Option<[u16; 2]>,
     pub attack_die: i32,
     pub defense_die: i32,
     pub attack_bonus: i32,
@@ -596,6 +603,8 @@ impl Default for WeaponProfile {
         let damage_expr = "d4p".to_string();
         let damage_expr_cache = DamageExprCache::new(&damage_expr);
         Self {
+            attack_penetrates_early: false,
+            choose_fumble: false,
             is_iron: false,
             ranged_styles: super::RangedStyleProfile::default(),
             name: "Weapon".to_string(),
@@ -656,6 +665,9 @@ impl Default for DefenseProfile {
             ranged_defense_mod: 0,
             dex_defense_bonus: 0,
             feat_of_agility: 0,
+            weapon_penetrates_early: false,
+            shield_penetrates_early: false,
+            covered_crit_reduction: 0,
             armor_feat_of_agility_penalty: 0,
             precognition: false,
             prescience: false,

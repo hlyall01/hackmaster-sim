@@ -1026,7 +1026,9 @@ impl SimState {
                     } else {
                         0
                     };
-                    let defense = penetrating_roll(preview.melee_die, &mut self.rng)
+                    let defender = &self.combatants[target];
+                    let masterwork = crate::core::sim::combat::defense_penetrates_early(defender, false, defender.state.shield_intact);
+                    let defense = crate::core::sim::combat::equipment_roll(preview.melee_die, false, masterwork, &mut self.rng).0
                         + preview.melee_bonus
                         + shield
                         + self.combatants[target]
@@ -1125,7 +1127,7 @@ impl SimState {
         if next.is_some_and(|t| now < t) {
             return;
         }
-        let attack = penetrating_roll(20, &mut self.rng)
+        let attack = crate::core::sim::combat::equipment_roll(20, false, actor.sheet.offense.weapon.attack_penetrates_early, &mut self.rng).0
             + crate::core::sim::combat::preview_attack_bonus(actor, WeaponSlot::Primary);
         let EffectRule::SummonMelee {
             defense_die,

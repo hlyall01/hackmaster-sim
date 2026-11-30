@@ -196,6 +196,8 @@ fn combatant_basic(
             strength_damage_base: strength_damage,
             unarmed_damage_bonus: 0,
             weapon: Arc::new(WeaponProfile {
+                attack_penetrates_early: false,
+                choose_fumble: false,
                 is_iron: false,
                 ranged_styles: super::RangedStyleProfile::default(),
                 name: weapon_name,
@@ -239,6 +241,9 @@ fn combatant_basic(
             ranged_defense_mod: 0,
             dex_defense_bonus: 0,
             feat_of_agility: 0,
+            weapon_penetrates_early: false,
+            shield_penetrates_early: false,
+            covered_crit_reduction: 0,
             armor_feat_of_agility_penalty: 0,
             precognition: false,
             prescience: false,
@@ -1369,6 +1374,8 @@ fn critical_effects_follow_severity_table() {
 #[test]
 fn advanced_sighting_scale_keeps_throwing_axe_at_minus_six_at_sixty_feet() {
     let weapon = WeaponProfile {
+        attack_penetrates_early: false,
+        choose_fumble: false,
         is_iron: false,
                 ranged_styles: super::RangedStyleProfile::default(),
         name: "Throwing axe".to_string(),
@@ -1845,6 +1852,8 @@ fn hold_at_bay_hit_with_jab_deals_damage() {
 #[test]
 fn ranged_weapons_cannot_hold_at_bay() {
     let ranged_weapon = Arc::new(WeaponProfile {
+        attack_penetrates_early: false,
+        choose_fumble: false,
         is_iron: false,
                 ranged_styles: super::RangedStyleProfile::default(),
         name: "Test Thrower".to_string(),
@@ -1882,6 +1891,8 @@ fn ranged_weapons_cannot_hold_at_bay() {
         defender_knockback_step_adjustment: 0,
     });
     let melee_weapon = Arc::new(WeaponProfile {
+        attack_penetrates_early: false,
+        choose_fumble: false,
         is_iron: false,
                 ranged_styles: super::RangedStyleProfile::default(),
         name: "Test Blade".to_string(),
@@ -1936,6 +1947,9 @@ fn ranged_weapons_cannot_hold_at_bay() {
             defense_mod: 0,
             dex_defense_bonus: 0,
             feat_of_agility: 0,
+            weapon_penetrates_early: false,
+            shield_penetrates_early: false,
+            covered_crit_reduction: 0,
             armor_feat_of_agility_penalty: 0,
             precognition: false,
             prescience: false,
@@ -1980,6 +1994,9 @@ fn ranged_weapons_cannot_hold_at_bay() {
             defense_mod: 0,
             dex_defense_bonus: 0,
             feat_of_agility: 0,
+            weapon_penetrates_early: false,
+            shield_penetrates_early: false,
+            covered_crit_reduction: 0,
             armor_feat_of_agility_penalty: 0,
             precognition: false,
             prescience: false,
@@ -2097,6 +2114,8 @@ fn equal_reach_trauma_does_not_block_simultaneous_attacks() {
             strength_damage_base: 0,
             unarmed_damage_bonus: 0,
             weapon: Arc::new(WeaponProfile {
+                attack_penetrates_early: false,
+                choose_fumble: false,
                 is_iron: false,
                 ranged_styles: super::RangedStyleProfile::default(),
                 name: "Test Blade".to_string(),
@@ -2140,6 +2159,9 @@ fn equal_reach_trauma_does_not_block_simultaneous_attacks() {
             defense_mod: 0,
             dex_defense_bonus: 0,
             feat_of_agility: 0,
+            weapon_penetrates_early: false,
+            shield_penetrates_early: false,
+            covered_crit_reduction: 0,
             armor_feat_of_agility_penalty: 0,
             precognition: false,
             prescience: false,
@@ -3043,6 +3065,8 @@ fn equal_reach_knockback_does_not_block_simultaneous_attacks() {
             strength_damage_base: 0,
             unarmed_damage_bonus: 0,
             weapon: Arc::new(WeaponProfile {
+                attack_penetrates_early: false,
+                choose_fumble: false,
                 is_iron: false,
                 ranged_styles: super::RangedStyleProfile::default(),
                 name: "Test Blade".to_string(),
@@ -3086,6 +3110,9 @@ fn equal_reach_knockback_does_not_block_simultaneous_attacks() {
             defense_mod: 0,
             dex_defense_bonus: 0,
             feat_of_agility: 0,
+            weapon_penetrates_early: false,
+            shield_penetrates_early: false,
+            covered_crit_reduction: 0,
             armor_feat_of_agility_penalty: 0,
             precognition: false,
             prescience: false,
@@ -7175,6 +7202,8 @@ fn moving_flag_clear_when_no_movement() {
 #[test]
 fn throwing_axe_switches_to_melee_at_close_range() {
     let throwing_axe = Arc::new(WeaponProfile {
+        attack_penetrates_early: false,
+        choose_fumble: false,
         is_iron: false,
                 ranged_styles: super::RangedStyleProfile::default(),
         name: "Throwing axe".to_string(),
@@ -7212,6 +7241,8 @@ fn throwing_axe_switches_to_melee_at_close_range() {
         defender_knockback_step_adjustment: 0,
     });
     let melee_weapon = Arc::new(WeaponProfile {
+        attack_penetrates_early: false,
+        choose_fumble: false,
         is_iron: false,
                 ranged_styles: super::RangedStyleProfile::default(),
         name: "Sword".to_string(),
@@ -7264,6 +7295,9 @@ fn throwing_axe_switches_to_melee_at_close_range() {
             defense_mod: 0,
             dex_defense_bonus: 0,
             feat_of_agility: 0,
+            weapon_penetrates_early: false,
+            shield_penetrates_early: false,
+            covered_crit_reduction: 0,
             armor_feat_of_agility_penalty: 0,
             precognition: false,
             prescience: false,
@@ -7308,6 +7342,9 @@ fn throwing_axe_switches_to_melee_at_close_range() {
             defense_mod: 0,
             dex_defense_bonus: 0,
             feat_of_agility: 0,
+            weapon_penetrates_early: false,
+            shield_penetrates_early: false,
+            covered_crit_reduction: 0,
             armor_feat_of_agility_penalty: 0,
             precognition: false,
             prescience: false,
@@ -7382,6 +7419,8 @@ fn throwing_axe_switches_to_melee_at_close_range() {
 #[test]
 fn throwing_axe_cooldown_resets_on_melee_engagement() {
     let throwing_axe = Arc::new(WeaponProfile {
+        attack_penetrates_early: false,
+        choose_fumble: false,
         is_iron: false,
                 ranged_styles: super::RangedStyleProfile::default(),
         name: "Throwing axe".to_string(),
@@ -7419,6 +7458,8 @@ fn throwing_axe_cooldown_resets_on_melee_engagement() {
         defender_knockback_step_adjustment: 0,
     });
     let melee_weapon = Arc::new(WeaponProfile {
+        attack_penetrates_early: false,
+        choose_fumble: false,
         is_iron: false,
                 ranged_styles: super::RangedStyleProfile::default(),
         name: "Sword".to_string(),
@@ -7471,6 +7512,9 @@ fn throwing_axe_cooldown_resets_on_melee_engagement() {
             defense_mod: 0,
             dex_defense_bonus: 0,
             feat_of_agility: 0,
+            weapon_penetrates_early: false,
+            shield_penetrates_early: false,
+            covered_crit_reduction: 0,
             armor_feat_of_agility_penalty: 0,
             precognition: false,
             prescience: false,
@@ -7515,6 +7559,9 @@ fn throwing_axe_cooldown_resets_on_melee_engagement() {
             defense_mod: 0,
             dex_defense_bonus: 0,
             feat_of_agility: 0,
+            weapon_penetrates_early: false,
+            shield_penetrates_early: false,
+            covered_crit_reduction: 0,
             armor_feat_of_agility_penalty: 0,
             precognition: false,
             prescience: false,

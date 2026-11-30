@@ -20,6 +20,7 @@ struct WeaponsFile {
 
 #[derive(Deserialize)]
 struct WeaponJson {
+    weight_lbs: Option<f32>,
     name: String,
     #[serde(default)]
     price_gp: Option<u32>,
@@ -121,6 +122,7 @@ fn weapon_catalog_from_entries(entries: Vec<WeaponJson>) -> Result<WeaponCatalog
             .as_deref()
             .and_then(parse_range_bands_feet);
         catalog.push(WeaponPreset {
+            weight_lbs: entry.weight_lbs.unwrap_or(0.0),
             name: entry.name,
             price_gp: entry.price_gp.unwrap_or(0),
             group,
@@ -295,10 +297,8 @@ fn parse_breakage_thresholds(values: &[i32]) -> Result<[i32; 4], String> {
 }
 
 fn parse_reach_ft(value: &str) -> f32 {
-    if value.contains('/') {
-        return 0.0;
-    }
-    parse_leading_number(value)
+    // Thrown weapons list melee reach before the slash and range after it.
+    parse_leading_number(value.split('/').next().unwrap_or(value))
 }
 
 fn parse_range_bands_feet(values: &[f32]) -> Option<[f32; 4]> {

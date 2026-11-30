@@ -181,6 +181,9 @@ impl MacroPanel {
         ui.add_space(8.0);
         match &preview {
             Ok(rolls) => {
+                if rolls.fumble_choice && ui.button("Copy fumble roll (choose either d1000)").clicked() {
+                    self.copy_text(ui.ctx(), "Fumble — choose [[1d1000]] or [[1d1000]]".into());
+                }
                 let roll_buttons = [
                     (RollKind::Attack, &rolls.attack),
                     (RollKind::Defence, &rolls.defence),

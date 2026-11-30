@@ -336,6 +336,7 @@ fn arm(actor: &mut Combatant) {
 
 fn strike(actors: &mut [Combatant], time: u32, hit: bool, damage: i32) {
     let roll = AttackRollBreakdown {
+        fumble_rolls: None,
         attack_die: 10,
         defense_die: 10,
         attack_bonus: 100,

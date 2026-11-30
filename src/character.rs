@@ -279,6 +279,7 @@ pub struct MasteryState {
 
 #[derive(Clone, Debug)]
 pub struct Weapon {
+    pub weight_lbs: f32,
     pub name: String,
     pub group: WeaponGroup,
     pub speed: f32,
@@ -290,6 +291,7 @@ pub struct Weapon {
 
 #[derive(Clone, Debug, Default)]
 pub struct Equipment {
+    pub offhand_weight_lbs: f32,
     pub weapon: Option<Weapon>,
     pub shield: Option<Shield>,
     pub armor: Option<Armor>,
@@ -370,13 +372,13 @@ impl Character {
 
         let str_mods = self.ability_mods.strength;
         let load_category = if let Some(weight) = self.total_gear_weight() {
-            if weight <= str_mods.carry_none {
+            if weight <= str_mods.carry_none as f32 {
                 "none"
-            } else if weight <= str_mods.carry_light {
+            } else if weight <= str_mods.carry_light as f32 {
                 "light"
-            } else if weight <= str_mods.carry_medium {
+            } else if weight <= str_mods.carry_medium as f32 {
                 "medium"
-            } else if weight <= str_mods.carry_heavy {
+            } else if weight <= str_mods.carry_heavy as f32 {
                 "heavy"
             } else {
                 "overloaded"
@@ -405,28 +407,13 @@ impl Character {
         }
     }
 
-    fn total_gear_weight(&self) -> Option<u32> {
-        let mut total = 0.0f32;
-        if let Some(w) = self.equipment.weapon.as_ref() {
-            total += w.reach_ft; // placeholder until weapon weights are wired
-        }
-        if let Some(s) = self.equipment.shield.as_ref() {
-            total += match s.name.as_str() {
-                "Buckler" => 2.0,
-                "Small Shield" => 3.0,
-                "Medium Shield" => 6.0,
-                "Large Shield" => 10.0,
-                _ => 5.0,
-            };
-        }
-        if let Some(a) = self.equipment.armor.as_ref() {
-            total += a.weight_lbs;
-        }
-        if total <= 0.0 {
-            None
-        } else {
-            Some(total as u32)
-        }
+    pub fn total_gear_weight(&self) -> Option<f32> {
+        let equipment = &self.equipment;
+        let weight = equipment.weapon.as_ref().map_or(0.0, |w| w.weight_lbs)
+            + equipment.offhand_weight_lbs
+            + equipment.shield.as_ref().map_or(0.0, |s| s.weight_lbs)
+            + equipment.armor.as_ref().map_or(0.0, |a| a.weight_lbs);
+        (weight > 0.0).then_some(weight)
     }
 }
 

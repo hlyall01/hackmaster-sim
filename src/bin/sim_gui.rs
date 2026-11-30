@@ -9,7 +9,7 @@ use game_logic::simulation_jobs::{self, DpsConfig, DpsTestResult, JobControl};
 use game_logic::{
     ArmorCatalog, ArmorEntry, ArmorId, FighterMasteries, FighterPreset, FighterPresetCatalog, FighterPresetId,
     FighterProgression, NpcPresetCatalog, PlayerConfig, ShieldCatalog, ShieldId, TalentCatalog,
-    WeaponCatalog, WeaponHandedness, WeaponId, WeaponSize,
+    WeaponCatalog, WeaponHandedness, WeaponId,
 };
 use hackmaster_sim::core::catalog::Catalog;
 use hackmaster_sim::core::healing::{Wound, heal_wounds, required_healing_steps};
@@ -30,6 +30,8 @@ mod jobs;
 mod jobs;
 #[path = "sim_gui/combat_log.rs"]
 mod combat_log;
+#[path = "sim_gui/masterwork.rs"]
+mod masterwork;
 #[path = "sim_gui/macros.rs"]
 mod macros;
 #[cfg(target_arch = "wasm32")]
@@ -3300,6 +3302,9 @@ fn render_weapon_setups_editor(
             });
         material_tier_combo(ui, format!("{id_prefix}_carried_ranged_material"), "Weapon material", &mut setup.material_tier);
         material_tier_combo(ui, format!("{id_prefix}_carried_ammo_material"), "Ammo material", &mut setup.projectile_material_tier);
+        if let Some(item) = weapons.entries().iter().find(|w| w.name == setup.weapon) {
+            masterwork::weapon(ui, id_prefix, "Ranged masterwork", item, &mut player.masterwork.weapons);
+        }
         ui.checkbox(&mut setup.iron, "Iron ranged weapon / projectile");
         egui::ComboBox::from_id_source(format!("{id_prefix}_starting_weapon_setup"))
             .selected_text(format!("Start with {}", setup.start_with.label())).show_ui(ui, |ui| {
@@ -3927,6 +3932,17 @@ fn render_tactics_editor(
     });
 }
 
+fn equipment_weapon_stats(ui: &mut egui::Ui, weapon: &game_logic::WeaponPreset, improved: bool) {
+    let speed = if improved { weapon.speed.to_string() } else { weapon.speed_label.clone() };
+    let jab = weapon.jab_speed.map(|s| format!(" (jab {s})")).unwrap_or_default();
+    ui.label(format!("Speed {speed}{jab} | Damage {} | Reach/Range {}", weapon.damage_expr,
+        if improved && !game_logic::is_ranged_weapon(weapon) { format!("{} ft", weapon.reach_ft) } else { weapon.reach_label.clone() }));
+    if improved {
+        ui.small(format!("{:?} · {} lb · Melee reach {} ft · DR penetration {}",
+            weapon.size, weapon.weight_lbs, weapon.reach_ft, weapon.armor_pen));
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn render_player_editor(
     ui: &mut egui::Ui,
@@ -4301,9 +4317,10 @@ fn render_player_editor(
                     .first()
                     .expect("weapon catalog empty")
             });
+            let primary_quality = masterwork::weapon(ui, id_prefix, "Weapon masterwork", weapon, &mut player.masterwork.weapons);
+            let weapon = &*primary_quality.apply(weapon);
             let is_two_handed = weapon.handedness == WeaponHandedness::TwoHanded;
-            let can_two_hand = weapon.handedness == WeaponHandedness::OneHanded
-                && (weapon.size == WeaponSize::Medium || weapon.size == WeaponSize::Large);
+            let can_two_hand = game_logic::weapon_allows_two_handed_mode(weapon);
             if is_two_handed {
                 player.two_hand_grip = true;
             } else if !can_two_hand {
@@ -4334,15 +4351,7 @@ fn render_player_editor(
             if player.talents.iter().any(|talent| talent.id == "one_path") {
                 ui.checkbox(&mut player.one_path_piercing, "One Path: piercing strikes").on_hover_text("Unchecked: crushing strikes with 5 DR penetration. Checked: piercing strikes, with criticals on precise called shots.");
             }
-            let jab_label = weapon
-                .jab_speed_label
-                .as_ref()
-                .map(|jab| format!(" (jab {jab})"))
-                .unwrap_or_default();
-            ui.label(format!(
-                "Speed {}{} | Damage {} | Reach/Range {}",
-                weapon.speed_label, jab_label, weapon.damage_expr, weapon.reach_label
-            ));
+            equipment_weapon_stats(ui, weapon, primary_quality != Default::default());
             if player.two_hand_grip && can_two_hand {
                 ui.label("Two-hand grip: +3 damage, +2 speed");
             }
@@ -4412,6 +4421,9 @@ fn render_player_editor(
                         &mut player.armor_material_tier,
                     );
                 });
+                if let Some(entry) = armor_catalog.get(player.armor_id) {
+                    masterwork::armor(ui, id_prefix, entry, &mut player.masterwork.armor);
+                }
                 let selected_shield_allowed = shield_catalog
                     .get(player.shield_id)
                     .and_then(|entry| entry.shield.as_ref())
@@ -4500,6 +4512,9 @@ fn render_player_editor(
                         ui.label("Only bucklers and small shields are allowed.");
                     }
                 });
+                if let Some(shield) = shield_catalog.get(player.shield_id).and_then(|entry| entry.shield.as_ref()) {
+                    masterwork::shield(ui, id_prefix, shield, &mut player.masterwork.shields);
+                }
                 ui.horizontal(|ui| {
                     ui.label("Offhand weapon");
                     let evonia_loadout = game_logic::evonia_offhand_allowed(player, weapon);
@@ -4566,18 +4581,8 @@ fn render_player_editor(
                 });
                 if let Some(offhand_id) = player.offhand_weapon_id {
                     if let Some(offhand) = weapon_catalog.get(offhand_id) {
-                        let jab_label = offhand
-                            .jab_speed_label
-                            .as_ref()
-                            .map(|jab| format!(" (jab {jab})"))
-                            .unwrap_or_default();
-                        ui.label(format!(
-                            "Offhand speed {}{} | Damage {} | Reach/Range {}",
-                            offhand.speed_label,
-                            jab_label,
-                            offhand.damage_expr,
-                            offhand.reach_label
-                        ));
+                        let quality = masterwork::weapon(ui, id_prefix, "Offhand masterwork", offhand, &mut player.masterwork.offhand);
+                        equipment_weapon_stats(ui, &quality.apply(offhand), quality != Default::default());
                     }
                 } else {
                     player.offhand_weapon_material_tier = 0;
@@ -5235,6 +5240,7 @@ fn render_player_editor(
                 breakdowns.get(game_logic::DerivedStatId::MainhandShieldDamage),
             );
             let mainhand_weapon = &combatant.sheet.offense.weapon;
+            let attack_die = game_logic::combat_die_label(&combatant, 20, mainhand_weapon.attack_penetrates_early);
             let effective_damage_expr = sim::weapon_damage_expression(
                 &combatant, &opponent_combatant, mainhand_weapon, roll.is_ranged_weapon, false,
             );
@@ -5247,7 +5253,7 @@ fn render_player_editor(
                 derived_stat_line(
                     ui,
                     format!(
-                        "Attack roll: d20p + {} (called shot: hit if > defense; precise at defense +{} vs current target armor, light/medium/heavy +{}/+{}/+{})",
+                        "Attack roll: {attack_die} + {} (called shot: hit if > defense; precise at defense +{} vs current target armor, light/medium/heavy +{}/+{}/+{})",
                         attack_bonus,
                         called_shot_target_bonus_vs_opponent,
                         called_shot_light_bonus,
@@ -5270,7 +5276,7 @@ fn render_player_editor(
             } else {
                 derived_stat_line(
                     ui,
-                    format!("Attack roll: d20p + {}", attack_bonus),
+                    format!("Attack roll: {attack_die} + {attack_bonus}"),
                     breakdowns.get(game_logic::DerivedStatId::MainhandAttackRoll),
                 );
                 derived_stat_line(
@@ -5303,7 +5309,7 @@ fn render_player_editor(
                 );
                 derived_stat_line(
                     ui,
-                    format!("Attack roll: d20p + {}", offhand.attack_bonus),
+                    format!("Attack roll: {} + {}", game_logic::combat_die_label(&combatant, 20, offhand.weapon.attack_penetrates_early), offhand.attack_bonus),
                     breakdowns.get(game_logic::DerivedStatId::OffhandAttackRoll),
                 );
                 derived_stat_line(
@@ -5669,6 +5675,7 @@ fn apply_fighter_preset(
     player.iron_weapon = preset.iron_weapon;
     player.offhand_iron_weapon = preset.offhand_iron_weapon;
     player.racial_talents = preset.racial_talents;
+    player.masterwork = preset.masterwork.clone();
     player.weapon_material_tier = preset.weapon_material_tier;
     player.offhand_weapon_material_tier = preset.offhand_weapon_material_tier;
     player.armor_material_tier = preset.armor_material_tier;
@@ -5834,6 +5841,7 @@ fn fighter_preset_from_player(
         iron_weapon: player.iron_weapon,
         offhand_iron_weapon: player.offhand_iron_weapon,
         racial_talents: player.racial_talents,
+        masterwork: player.masterwork.clone(),
         weapon_material_tier: player.weapon_material_tier,
         offhand_weapon_material_tier: player.offhand_weapon_material_tier,
         armor_material_tier: player.armor_material_tier,

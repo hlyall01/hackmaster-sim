@@ -48,7 +48,7 @@ pub(super) fn evonia_active(
         && player
             .offhand_weapon_id
             .and_then(|id| catalog.get(id))
-            .is_some_and(is_evonia_secondary)
+            .is_some_and(|w| is_evonia_secondary(&player.masterwork.weapon(&w.name, true).apply(w)))
 }
 
 pub(super) fn evonia_defense_bonus(

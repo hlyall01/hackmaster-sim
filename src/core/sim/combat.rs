@@ -86,6 +86,7 @@ pub(crate) fn resolve_echo(
             .map(|offhand| &offhand.weapon)
             .unwrap_or(&attacker.sheet.offense.weapon),
     };
+    let attack_penetrates_early = weapon.attack_penetrates_early;
     let range_mod = if attacker.magic.loadout.echo_requires_weapon_range && echo.is_ranged {
         range_modifier_for_weapon_with_scale(weapon, distance_ft, weapon.range_distance_multiplier)
     } else {
@@ -138,15 +139,7 @@ pub(crate) fn resolve_echo(
             .maneuvers
             .offensive_dualwielding_defense_penalty,
     );
-    let (attack_die, _) = roll_attack_or_defense_d20(attack_falling_sun, rng);
-    let (defense_die, _) = if sides == 20 {
-        roll_attack_or_defense_d20(
-            defender_rules.has(StatIdI32::FlagFallingSunStyle),
-            rng,
-        )
-    } else {
-        penetrating_roll_with_first(sides, rng)
-    };
+    let (attack_die, _) = equipment_roll(20, attack_falling_sun, attack_penetrates_early, rng);
     let stance = stance_defense_bonus(defender, defender_rules.has(StatIdI32::FlagPilgrimsPathStyle))
         + common_defense_bonus(defender)
         + if defender_rules.has(StatIdI32::FlagRegenstatStyle) {
@@ -182,7 +175,10 @@ pub(crate) fn resolve_echo(
         )
     };
     let defense_base = defense_base + echo.ordinal as i32 * crate::core::magic::SpellKind::EchoStrike.catalog_entry().echo_rules.as_ref().expect("validated echo rules").defense_per_echo;
+    let (defense_die, _) = equipment_roll(sides, defender_rules.has(StatIdI32::FlagFallingSunStyle),
+        defense_penetrates_early(defender, echo.is_ranged, shield && (!echo.is_ranged || shield_bonus != 0)), rng);
     let roll = AttackRollBreakdown {
+        fumble_rolls: None,
         attack_die,
         defense_die,
         attack_bonus,
@@ -606,6 +602,7 @@ pub(crate) fn persistent_defense_bonus(combatant: &Combatant) -> i32 {
 pub(crate) struct DefensePreview {
     pub melee_bonus: i32,
     pub ranged_bonus: i32,
+    pub ranged_uses_shield: bool,
     pub melee_die: i32,
     pub ranged_stationary_die: i32,
     pub ranged_moving_die: i32,
@@ -633,16 +630,15 @@ pub(crate) fn preview_defense(combatant: &Combatant) -> DefensePreview {
     let dice = |ranged, moved| defense_die_sides(ranged, moved, combatant.state.shield_intact,
         combatant.state.trauma_remaining_seconds > 0 || combatant.state.magic.restricted_defense(combatant.magic.talents),
         combatant.sheet.maneuvers.offensive_dualwielding_defense_penalty);
+    let shield = if combatant.state.shield_intact {
+        combatant.apply_i32(StatIdI32::ShieldDefenseBonus, combatant.sheet.defense.shield_defense_bonus)
+    } else { 0 };
+    let (base, shield, ranged_uses_shield) = ranged_defense_choice(base_defense_modifier(combatant, true),
+        shield, combatant.state.shield_intact, situational);
     DefensePreview {
         melee_bonus: base_defense_modifier(combatant, false) + situational,
-        ranged_bonus: {
-            let shield = if combatant.state.shield_intact {
-                combatant.apply_i32(StatIdI32::ShieldDefenseBonus, combatant.sheet.defense.shield_defense_bonus)
-            } else { 0 };
-            let (base, shield, _) = ranged_defense_choice(base_defense_modifier(combatant, true),
-                shield, combatant.state.shield_intact, situational);
-            base + shield
-        },
+        ranged_bonus: base + shield,
+        ranged_uses_shield,
         melee_die: dice(false, false),
         ranged_stationary_die: dice(true, false),
         ranged_moving_die: dice(true, true),
@@ -854,51 +850,35 @@ fn roll_die(sides: i32, rng: &mut impl Rng) -> i32 {
     crate::core::rules::bounded_die(sides, rng)
 }
 
-fn penetrating_roll_with_first(sides: i32, rng: &mut impl Rng) -> (i32, i32) {
-    if sides <= 1 {
-        return (sides.max(0), sides.max(0));
-    }
+pub(crate) fn penetration_threshold(sides: i32, falling_sun: bool, masterwork: bool) -> i32 {
+    (sides - i32::from(falling_sun && sides == 20) - i32::from(masterwork)).max(2)
+}
+
+pub(super) fn equipment_roll(sides: i32, falling_sun: bool, masterwork: bool, rng: &mut impl Rng) -> (i32, i32) {
+    let threshold = penetration_threshold(sides, falling_sun, masterwork);
+    if sides <= 1 { return (sides.max(0), sides.max(0)); }
     let first = roll_die(sides, rng);
     let mut total = first;
-    if first == sides {
-        loop {
-            let roll = roll_die(sides, rng);
-            total += roll - 1;
-            if roll != sides {
-                break;
-            }
-        }
+    let mut face = first;
+    while face >= threshold {
+        face = roll_die(sides, rng);
+        total += face - 1;
     }
     (total, first)
 }
 
-fn penetrating_roll_with_first_max_or_one_less(sides: i32, rng: &mut impl Rng) -> (i32, i32) {
-    if sides <= 1 {
-        return (sides.max(0), sides.max(0));
-    }
-    let triggers = [(sides - 1).max(1), sides];
-    let first = roll_die(sides, rng);
-    let mut total = first;
-    if triggers.contains(&first) {
-        loop {
-            let roll = roll_die(sides, rng);
-            total += roll - 1;
-            if !triggers.contains(&roll) {
-                break;
-            }
-        }
-    }
-    (total, first)
+pub(crate) fn defense_penetrates_early(defender: &Combatant, ranged: bool, using_shield: bool) -> bool {
+    (!ranged && defender.sheet.defense.weapon_penetrates_early)
+        || (using_shield && defender.sheet.defense.shield_penetrates_early)
 }
 
-fn roll_attack_or_defense_d20(falling_sun: bool, rng: &mut impl Rng) -> (i32, i32) {
-    if falling_sun {
-        penetrating_roll_with_first_max_or_one_less(20, rng)
-    } else {
-        penetrating_roll_with_first(20, rng)
-    }
+fn fumble_choice(first: i32, enabled: bool, rng: &mut impl Rng) -> Option<[u16; 2]> {
+    (first == 1 && enabled).then(|| {
+        let a = roll_die(1000, rng) as u16;
+        let b = roll_die(1000, rng) as u16;
+        [a.min(b), a.max(b)]
+    })
 }
-
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct CriticalEffect {
@@ -1712,7 +1692,7 @@ fn resolve_eyesmite(
             .offensive_dualwielding_defense_penalty,
     );
     let attack_die = penetrating_roll(20, rng);
-    let defense_die = penetrating_roll(defense_sides, rng);
+    let defense_die = equipment_roll(defense_sides, false, defense_penetrates_early(defender, false, shield_active), rng).0;
     let attack_roll = attack_die + attack_bonus;
     let defense_roll = defense_die + defense_mod + weapon_defense_bonus + shield_defense_bonus;
     let eye_target = defense_roll
@@ -1723,6 +1703,7 @@ fn resolve_eyesmite(
             .max(1);
     let hit = attack_roll >= eye_target;
     let roll = AttackRollBreakdown {
+        fumble_rolls: None,
         attack_die,
         defense_die,
         attack_bonus,
@@ -2163,7 +2144,7 @@ fn resolve_counter_attack_with_rules<const STYLES: bool>(
         0
     };
 
-    let (attack_die, attack_first) = roll_attack_or_defense_d20(attacker_falling_sun, rng);
+    let (attack_die, attack_first) = equipment_roll(20, attacker_falling_sun, weapon_profile.as_ref().is_some_and(|w| w.attack_penetrates_early), rng);
     let defense_sides = defense_die_sides(
         false,
         defender_state.moved_last_tick,
@@ -2178,11 +2159,8 @@ fn resolve_counter_attack_with_rules<const STYLES: bool>(
             .maneuvers
             .offensive_dualwielding_defense_penalty,
     );
-    let (defense_die, defense_first) = if defense_sides == 20 {
-        roll_attack_or_defense_d20(defender_falling_sun, rng)
-    } else {
-        penetrating_roll_with_first(defense_sides, rng)
-    };
+    let (defense_die, defense_first) = equipment_roll(defense_sides, defender_falling_sun,
+        defense_penetrates_early(defender, false, shield_active), rng);
     let attack_bonus_total = attack_bonus + attacker_regenstat_bonus
         - attacker_fight_defensively_penalty
         - tactical_attack_penalty
@@ -2190,6 +2168,7 @@ fn resolve_counter_attack_with_rules<const STYLES: bool>(
     let attack_roll = attack_die + attack_bonus_total;
     let defense_roll = defense_die + defense_mod + weapon_defense_bonus + shield_defense_bonus;
     let roll = AttackRollBreakdown {
+        fumble_rolls: fumble_choice(attack_first, weapon_profile.as_ref().is_some_and(|w| w.choose_fumble), rng),
         attack_die,
         defense_die,
         attack_bonus: attack_bonus_total,
@@ -2272,7 +2251,8 @@ fn resolve_counter_attack_with_rules<const STYLES: bool>(
         if crit_trigger || attacker_hobbler {
             let reaper_multiplier = reaper_extra_dice_multiplier(attacker_rules, weapon_profile.as_deref());
             let defender = &combatants[defender_idx];
-            let defender_crit_severity_reduction = defender.apply_i32(StatIdI32::IncomingCritSeverityReduction, 0).max(0);
+            let defender_crit_severity_reduction = defender.apply_i32(StatIdI32::IncomingCritSeverityReduction, 0).max(0)
+                + if ignore_armor || weapon_ignores_all_dr { 0 } else { defender.sheet.defense.covered_crit_reduction };
             let critical_defenses = effective_rules(defender, CRITICAL_DEFENSE_RULES);
             let defender_halves_crit_extra_damage = critical_defenses.has(StatIdI32::FlagIncomingCritExtraDamageHalved);
             let defender_ignore_ancillary_crit_effects = critical_defenses.has(StatIdI32::FlagIgnoreAncillaryCritEffects);
@@ -2680,6 +2660,7 @@ fn resolve_attack_with_rules<const STYLES: bool>(
             combatants[attacker_idx].state.regenstat_stacks = 0;
         }
         let roll = AttackRollBreakdown {
+            fumble_rolls: None,
             attack_die: 0,
             defense_die: 0,
             attack_bonus: attack_profile.attack_bonus + attacker_regenstat_bonus,
@@ -2856,7 +2837,7 @@ fn resolve_attack_with_rules<const STYLES: bool>(
         0
     };
 
-    let (attack_die, attack_first) = roll_attack_or_defense_d20(attacker_falling_sun, rng);
+    let (attack_die, attack_first) = equipment_roll(20, attacker_falling_sun, weapon.attack_penetrates_early, rng);
     let defense_sides = defense_die_sides(
         is_ranged,
         defender_state.moved_last_tick,
@@ -2871,11 +2852,6 @@ fn resolve_attack_with_rules<const STYLES: bool>(
             .maneuvers
             .offensive_dualwielding_defense_penalty,
     );
-    let (defense_die, defense_first) = if defense_sides == 20 {
-        roll_attack_or_defense_d20(defender_falling_sun, rng)
-    } else {
-        penetrating_roll_with_first(defense_sides, rng)
-    };
     let mut attack_roll = attack_die + attack_bonus + range_mod;
     let mut use_shield_for_ranged = false;
     let (defense_mod_used, shield_defense_bonus_used) = if is_ranged {
@@ -2896,6 +2872,8 @@ fn resolve_attack_with_rules<const STYLES: bool>(
             attack_roll = attack_roll.min(cap);
         }
     }
+    let (defense_die, defense_first) = equipment_roll(defense_sides, defender_falling_sun,
+        defense_penetrates_early(&combatants[defender_idx], is_ranged, if is_ranged { use_shield_for_ranged } else { shield_active }), rng);
     let defense_roll = defense_die
         + defense_mod_used
         + weapon_defense_bonus
@@ -2907,6 +2885,7 @@ fn resolve_attack_with_rules<const STYLES: bool>(
         defense_roll
     };
     let roll = AttackRollBreakdown {
+        fumble_rolls: fumble_choice(attack_first, weapon.choose_fumble, rng),
         attack_die,
         defense_die,
         attack_bonus,
@@ -3069,7 +3048,8 @@ fn resolve_attack_with_rules<const STYLES: bool>(
             if crit_trigger || attacker_hobbler {
                 let reaper_multiplier = reaper_extra_dice_multiplier(attacker_rules, Some(&weapon));
                 let defender = &combatants[defender_idx];
-                let defender_crit_severity_reduction = defender.apply_i32(StatIdI32::IncomingCritSeverityReduction, 0).max(0);
+                let defender_crit_severity_reduction = defender.apply_i32(StatIdI32::IncomingCritSeverityReduction, 0).max(0)
+                    + if armor_ignored { 0 } else { defender.sheet.defense.covered_crit_reduction };
                 let critical_defenses = effective_rules(defender, CRITICAL_DEFENSE_RULES);
                 let defender_halves_crit_extra_damage = critical_defenses.has(StatIdI32::FlagIncomingCritExtraDamageHalved);
                 let defender_ignore_ancillary_crit_effects = critical_defenses.has(StatIdI32::FlagIgnoreAncillaryCritEffects);
@@ -3542,14 +3522,14 @@ pub(crate) fn resolve_knock_aside(
     let attacker_fight_defensively_penalty = fight_defensively_attack_penalty(attacker);
     let defender_fight_defensively_bonus = fight_defensively_defense_bonus(defender);
     let defender_called_shot_penalty = called_shot_defense_penalty(defender);
-    let attack_die = penetrating_roll(20, rng);
+    let attack_die = equipment_roll(20, false, attacker.sheet.offense.weapon.attack_penetrates_early, rng).0;
     let attack_bonus = attacker.sheet.offense.attack_bonus
         + attacker.intimidation_penalty()
         - attacker_fight_defensively_penalty
         - tactical_attack_penalty
         - running_penalty;
     let attack_roll = attack_die + attack_bonus;
-    let defense_die = penetrating_roll(
+    let defense_die = equipment_roll(
         defense_die_sides(
             false,
             defender_state.moved_last_tick,
@@ -3564,8 +3544,8 @@ pub(crate) fn resolve_knock_aside(
                 .maneuvers
                 .offensive_dualwielding_defense_penalty,
         ),
-        rng,
-    );
+        false, defense_penetrates_early(defender, false, false), rng,
+    ).0;
 
     let defense_base = defender
         .apply_i32(StatIdI32::DefenseMod, defender.sheet.defense.defense_mod)

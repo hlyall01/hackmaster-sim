@@ -365,7 +365,9 @@ impl MacroState {
         !self.ranged_attack
             && weapons
                 .get(weapon_id)
-                .is_some_and(|weapon| super::power_attack_available_for_player(player, weapon))
+                .is_some_and(|weapon| super::power_attack_available_for_player(player, &player.masterwork.weapon(
+                    &weapon.name, self.slot == WeaponSlot::Secondary && player.offhand_weapon_id.is_some(),
+                ).apply(weapon)))
     }
     pub fn pending_label(&self) -> String {
         let mut parts = Vec::new();
@@ -439,11 +441,12 @@ impl MacroState {
                 0
             }
             + if ranged { self.range_penalty } else { 0 };
-        let die = if c.apply_i32(StatIdI32::FlagFallingSunStyle, 0) > 0 {
-            "1d20!p>19"
-        } else {
-            "1d20!p"
+        let falling_sun = c.apply_i32(StatIdI32::FlagFallingSunStyle, 0) > 0;
+        let roll_die = |sides, masterwork| {
+            let threshold = combat::penetration_threshold(sides, falling_sun, masterwork);
+            if threshold < sides { format!("1d{sides}!p>{threshold}") } else { format!("1d{sides}!p") }
         };
+        let die = roll_die(20, weapon.attack_penetrates_early);
         let mut attack_labels = Vec::new();
         for (count, name) in [
             (self.ground, "Give Ground"),
@@ -529,11 +532,9 @@ impl MacroState {
             defence_labels.push("Fight Defensively".into());
         }
         defence_bonus += self.extra[1];
-        let defence_die = if sides == 20 {
-            die.to_string()
-        } else {
-            format!("1d{sides}!p")
-        };
+        let ranged_defense = self.defence_mode != DefenceMode::Melee;
+        let using_shield = if ranged_defense { d.ranged_uses_shield } else { c.state.shield_intact };
+        let defence_die = roll_die(sides, combat::defense_penetrates_early(&c, ranged_defense, using_shield));
         let defence = labelled(
             format!("{defence_die}{defence_bonus:+}"),
             "Defence",
@@ -597,6 +598,7 @@ impl MacroState {
             .roll
             .clone();
         Ok(MacroPreview {
+            fumble_choice: weapon.choose_fumble,
             attack,
             defence,
             damage,
@@ -622,6 +624,7 @@ pub struct DamageOption {
     pub roll: String,
 }
 pub struct MacroPreview {
+    pub fumble_choice: bool,
     pub attack: String,
     pub defence: String,
     pub damage: String,

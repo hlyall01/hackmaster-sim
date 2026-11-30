@@ -72,6 +72,9 @@ pub fn format_combat_event(event: &CombatEvent, combatants: &[Combatant]) -> Str
 
             let mut details = Vec::new();
             details.push(format_attack_roll(&attack.roll));
+            if let Some([kept, other]) = attack.roll.fumble_rolls {
+                details.push(format!("fumble {kept} or {other}, kept {kept}"));
+            }
             if let Some(breakdown) = attack.damage_breakdown.as_ref() {
                 details.push(format_damage_breakdown(breakdown));
             }
