@@ -3840,6 +3840,7 @@ pub struct RollSummary {
 }
 
 pub struct DefenseDisplaySummary {
+    pub melee_bonus: i32,
     pub shield_bonus: Option<i32>,
     pub shield_cover_value: Option<i32>,
     pub melee_roll_label: String,
@@ -4958,13 +4959,14 @@ fn defense_display_summary(
     if combatant.sheet.maneuvers.mounted {
         ranged_roll_label.push_str(" (mounted)");
     }
+    let melee_with_shield_dv = shield_bonus.map(|shield| melee_bonus + 4 + shield);
     DefenseDisplaySummary {
+        melee_bonus: melee_with_shield_dv.unwrap_or(melee_bonus),
         shield_bonus,
         shield_cover_value: combatant.sheet.defense.shield_cover_value,
         melee_roll_label,
         ranged_roll_label,
-        melee_with_shield_dv: shield_bonus.map(|shield| preview.melee_bonus + 4 + shield
-            + if combatant.sheet.offense.weapon.defense_bonus_always { 4 } else { 0 }),
+        melee_with_shield_dv,
         conditional_notes: if modifiers.chronoblur {
             chronoblur_defense_notes(player).into()
         } else { Vec::new() },

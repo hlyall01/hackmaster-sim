@@ -32,6 +32,10 @@ mod jobs;
 mod combat_log;
 #[path = "sim_gui/masterwork.rs"]
 mod masterwork;
+#[path = "sim_gui/clipboard.rs"]
+mod clipboard;
+#[path = "sim_gui/derived_summary.rs"]
+mod derived_summary;
 #[path = "sim_gui/macros.rs"]
 mod macros;
 #[cfg(target_arch = "wasm32")]
@@ -245,6 +249,8 @@ struct DamageRollPlotData {
 }
 
 struct DerivedCache {
+    copy_line: String,
+    clipboard: clipboard::Clipboard,
     player: PlayerConfig,
     opponent: PlayerConfig,
     summary: game_logic::PlayerSummary,
@@ -4966,6 +4972,7 @@ fn render_player_editor(
                 let resolved = game_logic::resolve_player_stats(
                     player, weapon_catalog, armor_catalog, shield_catalog, npc_presets, talent_catalog,
                 );
+                let copy_line = derived_summary::format_summary(&resolved, armor_catalog, talent_catalog);
                 let summary = resolved.summary;
                 let combatant = resolved.combatant;
                 let mut breakdowns = game_logic::derived_stat_breakdowns(
@@ -4979,11 +4986,19 @@ fn render_player_editor(
                     &mut breakdowns, &combatant, &opponent_combatant, summary.roll.is_ranged_weapon,
                 );
                 *derived_cache = Some(DerivedCache {
+                    copy_line, clipboard: Default::default(),
                     player: player.clone(), opponent: opponent.clone(), summary,
                     combatant, opponent_combatant, breakdowns,
                 });
             }
-            let cached = derived_cache.as_ref().unwrap();
+            let cached = derived_cache.as_mut().unwrap();
+            ui.strong("Combat summary");
+            ui.add(egui::Label::new(egui::RichText::new(&cached.copy_line).monospace()).wrap(true));
+            if ui.button("Copy summary").clicked() {
+                cached.clipboard.copy_text(ui.ctx(), cached.copy_line.clone());
+            }
+            cached.clipboard.show_status(ui);
+            ui.separator();
             let summary = &cached.summary;
             let combatant = &cached.combatant;
             let opponent_combatant = &cached.opponent_combatant;
