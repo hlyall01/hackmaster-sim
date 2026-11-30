@@ -1,6 +1,15 @@
 use eframe::egui;
 use std::hash::Hash;
 
+fn search_filter_id(combo_id: egui::Id) -> egui::Id {
+    combo_id.with("search_filter")
+}
+
+/// Start the next lookup with all options available.
+pub fn clear_select_search(ui: &mut egui::Ui, id_source: impl Hash) {
+    ui.data_mut(|data| data.remove::<String>(search_filter_id(egui::Id::new(id_source))));
+}
+
 pub fn searchable_select<T, I>(
     ui: &mut egui::Ui,
     id_source: impl Hash,
@@ -15,7 +24,7 @@ where
     let combo_id = egui::Id::new(id_source);
     let button_id = ui.make_persistent_id(egui::Id::new(combo_id));
     let popup_id = button_id.with("popup");
-    let filter_id = combo_id.with("search_filter");
+    let filter_id = search_filter_id(combo_id);
     let search_input_id = popup_id.with("search_input");
     let was_popup_open = ui.memory(|memory| memory.is_popup_open(popup_id));
     let mut changed = false;

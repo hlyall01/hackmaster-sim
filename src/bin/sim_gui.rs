@@ -5905,18 +5905,20 @@ fn render_race_selector(
             }
         }
         let mut selection = races.iter().position(|r| Some(r.id.as_str()) == player.race_id.as_deref());
+        let selector_id = (id_prefix, "race");
         let changed = ui.horizontal(|ui| {
             ui.label("Race").on_hover_text(
                 "Changing race updates ability scores, base HP and knockback, and removes ineligible talents."
             );
             searchable_select(
-                ui, (id_prefix, "race", &player.race_id),
+                ui, selector_id,
                 current.map_or("None", |r| r.name.as_str()), &mut selection,
                 std::iter::once((None, "None".to_string(), true))
                     .chain(races.iter().enumerate().map(|(i, r)| (Some(i), r.name.clone(), true))),
             )
         }).inner;
         if changed {
+            hackmaster_sim::ui_widgets::clear_select_search(ui, selector_id);
             if legacy.is_some() {
                 player.race_applied = scores_include_race;
                 ui.data_mut(|d| d.remove::<bool>(legacy_key));
