@@ -10,6 +10,15 @@ pub(super) fn format_summary(
     let player = &resolved.config;
     let combatant = &resolved.combatant;
     let summary = &resolved.summary;
+    let weapon_pool = combatant
+        .sheet
+        .offense
+        .weapon
+        .damage_expr_cache_for_attack();
+    let damage_bonus = summary
+        .roll
+        .strength_damage
+        .saturating_add(weapon_pool.flat_modifier());
     let has = |id: &str| player.talents.iter().any(|t| t.id == id);
     let equipment = |name: &str, tier: i32| {
         let tier = tier.clamp(0, 5);
@@ -91,7 +100,7 @@ pub(super) fn format_summary(
         summary.derived.speed_mod,
         summary.roll.attack_bonus,
         summary.defense.melee_bonus,
-        summary.roll.strength_damage,
+        damage_bonus,
         summary.derived.armor_dr,
         armor_notes.join(", "),
         shield_dr,
@@ -103,6 +112,41 @@ pub(super) fn format_summary(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn copied_damage_includes_the_weapon_pool_and_grip_bonus_once() {
+        let app = SimGuiApp::new();
+        for (weapon, grip, jab, bonus) in [
+            ("Halberd", true, false, 3),
+            ("Halberd", true, true, 3),
+            ("Greatsword", false, false, 3), // This weapon always takes two hands.
+            ("Longsword", false, false, 0),
+            ("Longsword", true, false, 3),
+            ("Mancatcher", true, false, 0),
+            ("Shortbow", true, false, 0),
+            ("Gauntlet", false, false, -2),
+            ("Fist", false, false, 0),
+        ] {
+            let id = find_weapon_id_by_name(&app.weapon_catalog, weapon).unwrap();
+            let mut player = PlayerConfig::new("Grip test", id);
+            player.two_hand_grip = grip;
+            player.use_jab = jab;
+            let profile = game_logic::resolve_player_stats(
+                &player,
+                &app.weapon_catalog,
+                &app.armor_catalog,
+                &app.shield_catalog,
+                &app.npc_presets,
+                &app.talent_catalog,
+            );
+            let line = format_summary(&profile, &app.armor_catalog, &app.talent_catalog);
+            let expected = format!("DAM: {bonus:+}");
+            assert!(
+                line.split(", ").any(|field| field == expected),
+                "{weapon}, grip={grip}, jab={jab}: {line}"
+            );
+        }
+    }
 
     #[test]
     fn summary_uses_equipped_gear_owned_talents_and_resolved_profile() {

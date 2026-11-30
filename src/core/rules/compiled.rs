@@ -68,6 +68,13 @@ impl std::fmt::Display for DamageExprError {
 impl std::error::Error for DamageExprError {}
 
 impl Expression {
+    pub(super) fn flat_modifier(&self) -> i32 {
+        self.0.iter().fold(0i32, |total, term| match term.value {
+            Value::Constant(value) => total.saturating_add(term.sign * value),
+            _ => total,
+        })
+    }
+
     pub(super) fn with_multiplied_dice(&self, multiplier: i32) -> Self {
         let multiplier = multiplier.clamp(1, 3);
         let mut terms = Vec::new();
