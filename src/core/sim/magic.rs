@@ -335,7 +335,8 @@ impl Combatant {
         kind: crate::core::magic::MagicSaveKind,
         tags: crate::core::magic::SpellTags,
     ) -> i32 {
-        self.magic.saves.for_kind(kind) + self.magic.talents.resistance_bonus(tags)
+        i32::from(self.magic.level) + self.magic.saves.for_kind(kind)
+            + self.magic.talents.resistance_bonus(tags)
             + self.intimidation_penalty()
     }
 

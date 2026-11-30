@@ -133,15 +133,13 @@ impl Combatant {
             use crate::core::magic::{MagicSaveKind, SpellTags, roll_magic_save};
             let physical = roll_magic_save(
                 11,
-                i32::from(self.magic.level)
-                    + self.magic_save_bonus(MagicSaveKind::Physical, SpellTags::default()),
+                self.magic_save_bonus(MagicSaveKind::Physical, SpellTags::default()),
                 rng,
             )
             .saved;
             let mental = roll_magic_save(
                 11,
-                i32::from(self.magic.level)
-                    + self.magic_save_bonus(MagicSaveKind::Mental, SpellTags::default()),
+                self.magic_save_bonus(MagicSaveKind::Mental, SpellTags::default()),
                 rng,
             )
             .saved;

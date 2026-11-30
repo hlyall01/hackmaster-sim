@@ -262,11 +262,11 @@ fn magic_focus_and_resistances_are_applied_to_the_correct_participant() {
                 ..SpellTags::default()
             }
         ),
-        16
+        26
     );
     assert_eq!(
         actor.magic_save_bonus(MagicSaveKind::Mental, SpellTags::default()),
-        4
+        14
     );
 }
 
