@@ -7158,8 +7158,10 @@ mod tests {
         assert_eq!((sheet.vitals.trauma_die_sides, sheet.vitals.constitution / 2), (12, 8));
         assert_eq!((sheet.offense.weapon.name.as_str(), sheet.defense.armor_dr), ("Halberd", 15));
         assert_eq!(sheet.offense.weapon.speed, 7.0);
-        let saves = fighter.magic.saves;
-        assert_eq!((saves.physical, saves.dodge, saves.mental), (3, 3, 2));
+        use hackmaster_sim::core::magic::{MagicSaveKind, SpellTags};
+        let saves = [MagicSaveKind::Physical, MagicSaveKind::Dodge, MagicSaveKind::Mental]
+            .map(|kind| fighter.magic_save_bonus(kind, SpellTags::default()));
+        assert_eq!(saves, [13, 13, 12]);
         let summary = game_logic::player_summary(p, &app.weapon_catalog, &app.armor_catalog,
             &app.shield_catalog, &app.talent_catalog);
         assert_eq!(summary.roll.attack_bonus, 21);

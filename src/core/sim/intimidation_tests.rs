@@ -34,7 +34,7 @@ fn intimidation_covers_enemies_once_and_leaves_other_rolls_alone() {
     assert_eq!(enemy.apply_i32(StatIdI32::StrengthDamage, 10), 10);
     assert_eq!(enemy.caster_magic_save_bonus(10), i32::from(enemy.magic.level));
     for (kind, expected) in [(MagicSaveKind::Physical, 5), (MagicSaveKind::Mental, 3), (MagicSaveKind::Dodge, 1)] {
-        assert_eq!(enemy.magic_save_bonus(kind, SpellTags::default()), expected);
+        assert_eq!(enemy.magic_save_bonus(kind, SpellTags::default()), i32::from(enemy.magic.level) + expected);
     }
 }
 
