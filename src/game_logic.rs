@@ -41,6 +41,8 @@ mod weapon_styles;
 use weapon_styles::*;
 mod weapon_setups;
 pub use weapon_setups::{resolve_player_stats, player_for_ranged_setup};
+mod race_changes;
+pub use race_changes::{apply_race_adjustments, change_player_race, talent_matches_race};
 mod arborite;
 use arborite::*;
 pub use weapon_styles::{evonia_offhand_allowed, offhand_option_allowed};
@@ -424,6 +426,9 @@ pub struct FighterPreset {
     pub offensive_dualwielding: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub race_id: Option<String>,
+    /// Adjustment lost at the sheet's score limits, for reversible race changes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub race_score_overflow: Option<crate::core::types::AbilityAdjustments>,
     #[serde(default)]
     pub proficiencies: Vec<String>,
     #[serde(default)]
@@ -535,6 +540,9 @@ pub struct PlayerConfig {
     pub misc_modifiers: MiscRollModifiers,
     pub knockback_step: i32,
     pub race_id: Option<String>,
+    /// Adjustment lost at the sheet's score limits, for reversible race changes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub race_score_overflow: Option<crate::core::types::AbilityAdjustments>,
     pub race_applied: bool,
     pub proficiencies: Vec<String>,
     pub talents: Vec<TalentSelection>,
@@ -547,6 +555,8 @@ pub struct PlayerConfig {
     pub active_weapon_style_ids: Option<Vec<String>>,
 }
 
+const DEFAULT_BASE_HP: u32 = 10;
+
 impl PlayerConfig {
     pub fn new(name: &str, weapon_id: WeaponId) -> Self {
         Self {
@@ -555,7 +565,7 @@ impl PlayerConfig {
             magic: crate::core::magic::MagicLoadout::default(),
             level: 1,
             progression: Progression::default(),
-            base_hp: 10,
+            base_hp: DEFAULT_BASE_HP,
             move_speed: 20.0,
             strength_base: 10,
             strength_pct: 1,
@@ -611,6 +621,7 @@ impl PlayerConfig {
             misc_modifiers: MiscRollModifiers::default(),
             knockback_step: DEFAULT_KNOCKBACK_STEP,
             race_id: None,
+            race_score_overflow: None,
             race_applied: false,
             proficiencies: Vec::new(),
             talents: Vec::new(),
@@ -1327,6 +1338,21 @@ fn requires_matching_weapon_group(spec: &TalentSpec, required_id: &str) -> bool 
     }
 }
 
+fn prerequisite_rank(
+    spec: &TalentSpec,
+    selection: Option<&TalentSelection>,
+    required_id: &str,
+    talents: &[TalentSelection],
+) -> u8 {
+    let group = selection.filter(|_| requires_matching_weapon_group(spec, required_id))
+        .and_then(selection_weapon_group);
+    talents.iter()
+        .filter(|talent| talent.id == required_id)
+        .filter(|talent| group.is_none() || selection_weapon_group(talent) == group)
+        .map(|talent| talent.rank.max(1))
+        .max().unwrap_or(0)
+}
+
 fn normalize_proficiency_token(value: &str) -> String {
     let lowered = value.to_ascii_lowercase().replace("proficiency", " ");
     let mut out = String::new();
@@ -1619,34 +1645,7 @@ pub fn evaluate_talent_requirements(
             }
             TalentRequirement::RequiresTalent { id, min_rank } => {
                 let required_rank = min_rank.unwrap_or(1).max(1);
-                let requires_group = requires_matching_weapon_group(spec, id);
-                let desired_group = if requires_group {
-                    spec_selection.and_then(selection_weapon_group)
-                } else {
-                    None
-                };
-                let current_rank = if requires_group && spec_selection.is_none() {
-                    context
-                        .talents
-                        .iter()
-                        .filter(|selection| selection.id == *id)
-                        .map(|selection| selection.rank.max(1))
-                        .max()
-                        .unwrap_or(0)
-                } else {
-                    context
-                        .talents
-                        .iter()
-                        .filter(|selection| selection.id == *id)
-                        .filter(|selection| {
-                            desired_group
-                                .map(|group| selection_weapon_group(selection) == Some(group))
-                                .unwrap_or(true)
-                        })
-                        .map(|selection| selection.rank.max(1))
-                        .max()
-                        .unwrap_or(0)
-                };
+                let current_rank = prerequisite_rank(spec, spec_selection, id, context.talents);
                 if current_rank < required_rank {
                     failures.push(TalentRequirementFailure::RequiresTalent {
                         id: id.clone(),
@@ -3693,23 +3692,6 @@ fn bump_knockback_step(step: i32, bumps: i32) -> i32 {
         };
     }
     step
-}
-
-pub fn apply_race_adjustments(player: &mut PlayerConfig, race: &RaceSpec) {
-    player.base_hp = race.base_hp.max(1);
-    player.strength_base =
-        clamp_stat_adjustment(player.strength_base, race.ability_adjustments.strength);
-    player.dex_base = clamp_stat_adjustment(player.dex_base, race.ability_adjustments.dexterity);
-    player.intelligence =
-        clamp_stat_adjustment(player.intelligence, race.ability_adjustments.intelligence);
-    player.wisdom = clamp_stat_adjustment(player.wisdom, race.ability_adjustments.wisdom);
-    player.constitution =
-        clamp_stat_adjustment(player.constitution, race.ability_adjustments.constitution);
-    player.looks = clamp_stat_adjustment(player.looks, race.ability_adjustments.looks);
-    player.charisma = clamp_stat_adjustment(player.charisma, race.ability_adjustments.charisma);
-    player.race_id = Some(race.id.clone());
-    player.knockback_step = knockback_step_for_race(race);
-    player.race_applied = true;
 }
 
 fn clamp_stat_adjustment(base: u8, delta: i32) -> u8 {

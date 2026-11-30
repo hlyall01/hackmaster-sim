@@ -436,7 +436,6 @@ impl SimGuiApp {
         // A different same-name save remains selectable and must not be bound to this fighter.
         if bundled.is_some() && saved != Some(preset) {
             player.fighter_preset = None;
-            player.race_applied = player.race_id.is_some();
             self.fighter_preset_names[idx].clear();
         } else {
             player.fighter_preset = saved_id;
@@ -4207,6 +4206,9 @@ fn render_player_editor(
                     ui.label("Name");
                     ui.text_edit_singleline(&mut player.name);
                 });
+                if !race_catalog.is_empty() {
+                    render_race_selector(ui, id_prefix, player, race_catalog, talent_catalog);
+                }
                 ui.horizontal(|ui| {
                     ui.label("Level");
                     ui.add(egui::Slider::new(&mut player.level, 1..=20).step_by(1.0));
@@ -4824,57 +4826,8 @@ fn render_player_editor(
                 ui.label("Disabled while NPC preset is active.");
             }
             if !race_catalog.is_empty() {
-                let mut selection = player
-                    .race_id
-                    .as_ref()
-                    .and_then(|id| race_catalog.iter().position(|race| race.id == *id))
-                    .unwrap_or(usize::MAX);
-                let race_locked =
-                    player.race_applied || player.fighter_preset.is_some() || npc_active;
-                ui.horizontal(|ui| {
-                    ui.label("Race");
-                    ui.add_enabled_ui(!race_locked, |ui| {
-                        searchable_select(
-                            ui,
-                            format!("{id_prefix}_race"),
-                            race_catalog
-                                .get(selection)
-                                .map(|race| race.name.as_str())
-                                .unwrap_or("None"),
-                            &mut selection,
-                            std::iter::once((usize::MAX, "None".to_string(), true)).chain(
-                                race_catalog
-                                    .iter()
-                                    .enumerate()
-                                    .map(|(idx, race)| (idx, race.name.clone(), true)),
-                            ),
-                        );
-                    });
-                    let selected_race = race_catalog.get(selection);
-                    let can_apply = selected_race.is_some() && !race_locked;
-                    if ui
-                        .add_enabled(can_apply, egui::Button::new("Apply race adjustments"))
-                        .clicked()
-                    {
-                        if let Some(race) = selected_race {
-                            game_logic::apply_race_adjustments(player, race);
-                        }
-                    }
-                });
-                let selected_race = if selection == usize::MAX {
-                    None
-                } else {
-                    race_catalog.get(selection)
-                };
-                player.race_id = selected_race.map(|race| race.id.clone());
-                player.knockback_step = selected_race
-                    .map(game_logic::knockback_step_for_race)
-                    .unwrap_or(game_logic::DEFAULT_KNOCKBACK_STEP);
-                if let Some(race) = player
-                    .race_id
-                    .as_ref()
-                    .and_then(|id| race_catalog.iter().find(|race| race.id == *id))
-                {
+                render_race_selector(ui, id_prefix, player, race_catalog, talent_catalog);
+                if let Some(race) = race_for_player(player, race_catalog) {
                     ui.label(format!(
                         "Base HP {} | {}",
                         race.base_hp,
@@ -4890,9 +4843,6 @@ fn render_player_editor(
                             for pro in &race.pros { ui.label(format!("+ {pro}")); }
                             for con in &race.cons { ui.label(format!("• {con}")); }
                         });
-                }
-                if race_locked {
-                    ui.label("Race adjustments apply only when creating a new character.");
                 }
                 if !npc_active {
                     ui.separator();
@@ -4964,45 +4914,7 @@ fn render_player_editor(
                 ui.label("Disabled while NPC preset is active.");
             }
             if !race_catalog.is_empty() {
-                let mut selection = player
-                    .race_id
-                    .as_ref()
-                    .and_then(|id| race_catalog.iter().position(|race| race.id == *id))
-                    .unwrap_or(usize::MAX);
-                let race_locked =
-                    player.race_applied || player.fighter_preset.is_some() || npc_active;
-                ui.horizontal(|ui| {
-                    ui.label("Race");
-                    ui.add_enabled_ui(!race_locked, |ui| {
-                        searchable_select(
-                            ui,
-                            format!("{id_prefix}_race_talents"),
-                            race_catalog
-                                .get(selection)
-                                .map(|race| race.name.as_str())
-                                .unwrap_or("None"),
-                            &mut selection,
-                            std::iter::once((usize::MAX, "None".to_string(), true)).chain(
-                                race_catalog
-                                    .iter()
-                                    .enumerate()
-                                    .map(|(idx, race)| (idx, race.name.clone(), true)),
-                            ),
-                        );
-                    });
-                });
-                let selected_race = if selection == usize::MAX {
-                    None
-                } else {
-                    race_catalog.get(selection)
-                };
-                player.race_id = selected_race.map(|race| race.id.clone());
-                player.knockback_step = selected_race
-                    .map(game_logic::knockback_step_for_race)
-                    .unwrap_or(game_logic::DEFAULT_KNOCKBACK_STEP);
-                if race_locked {
-                    ui.label("Race selection is locked by the preset.");
-                }
+                render_race_selector(ui, id_prefix, player, race_catalog, talent_catalog);
                 if !npc_active {
                     ui.separator();
                 }
@@ -5759,7 +5671,9 @@ fn apply_fighter_preset(
         .or_else(|| shield_catalog.first_id())
         .unwrap_or(ShieldId::new(0));
     player.race_id = preset.race_id.clone();
-    player.race_applied = false;
+    // Presets store the displayed, race-adjusted scores.
+    player.race_applied = player.race_id.is_some();
+    player.race_score_overflow = preset.race_score_overflow;
     player.knockback_step =
         game_logic::knockback_step_for_race_id(player.race_id.as_deref(), race_catalog);
     if let Some(weapon) = weapon_catalog.get(player.weapon_id) {
@@ -5908,6 +5822,7 @@ fn fighter_preset_from_player(
         defensive_dualwielding: player.defensive_dualwielding,
         offensive_dualwielding: player.offensive_dualwielding,
         race_id: player.race_id.clone(),
+        race_score_overflow: player.race_score_overflow,
         proficiencies: player.proficiencies.clone(),
         talents: player.talents.clone(),
         default_weapon_style_ids: player.default_weapon_style_ids.clone(),
@@ -5966,6 +5881,58 @@ fn find_shield_id_by_name(catalog: &ShieldCatalog, name: &str) -> Option<ShieldI
                 .unwrap_or(false)
         })
         .and_then(|idx| catalog.id_from_index(idx))
+}
+
+fn render_race_selector(
+    ui: &mut egui::Ui,
+    id_prefix: &str,
+    player: &mut PlayerConfig,
+    races: &[RaceSpec],
+    talents: &TalentCatalog,
+) {
+    let current = race_for_player(player, races);
+    let notice_id = egui::Id::new((id_prefix, "race_change_notice"));
+    ui.add_enabled_ui(player.npc_preset.is_none(), |ui| {
+        // Older cloud sheets used the same flag for unapplied choices and for
+        // already-adjusted presets. Let the owner resolve that once on edit.
+        let legacy = current.filter(|_| !player.race_applied);
+        let legacy_key = notice_id.with((&player.name, &player.race_id, "legacy_scores"));
+        let mut scores_include_race = ui.data(|d| d.get_temp::<bool>(legacy_key)).unwrap_or(true);
+        if let Some(race) = legacy {
+            let label = format!("Current scores already include {} modifiers", race.name);
+            if ui.checkbox(&mut scores_include_race, label).changed() {
+                ui.data_mut(|d| d.insert_temp(legacy_key, scores_include_race));
+            }
+        }
+        let mut selection = races.iter().position(|r| Some(r.id.as_str()) == player.race_id.as_deref());
+        let changed = ui.horizontal(|ui| {
+            ui.label("Race").on_hover_text(
+                "Changing race updates ability scores, base HP and knockback, and removes ineligible talents."
+            );
+            searchable_select(
+                ui, (id_prefix, "race"), current.map_or("None", |r| r.name.as_str()), &mut selection,
+                std::iter::once((None, "None".to_string(), true))
+                    .chain(races.iter().enumerate().map(|(i, r)| (Some(i), r.name.clone(), true))),
+            )
+        }).inner;
+        if changed {
+            if legacy.is_some() {
+                player.race_applied = scores_include_race;
+                ui.data_mut(|d| d.remove::<bool>(legacy_key));
+            }
+            let next = selection.map(|i| &races[i]);
+            let removed = game_logic::change_player_race(player, races, next, talents);
+            let message = (!removed.is_empty()).then(|| format!("Removed talents: {}", removed.join(", ")));
+            ui.data_mut(|d| d.insert_temp(notice_id, (player.name.clone(), player.race_id.clone(), message)));
+        }
+        if let Some((name, race_id, Some(message))) = ui.data(|d|
+            d.get_temp::<(String, Option<String>, Option<String>)>(notice_id)
+        ) {
+            if name == player.name && race_id == player.race_id {
+                ui.label(message);
+            }
+        }
+    });
 }
 
 fn race_adjustment_summary(race: &RaceSpec) -> String {
@@ -6228,26 +6195,6 @@ fn weapon_group_label(group: WeaponGroup) -> &'static str {
     }
 }
 
-fn racial_talent_matches(spec: &TalentSpec, race: Option<&RaceSpec>) -> bool {
-    if spec.category != TALENT_TAB_RACIALS {
-        return true;
-    }
-    let Some(race) = race else {
-        return false;
-    };
-    if spec.race_ids.iter().any(|race_id| race_id == &race.id) {
-        return true;
-    }
-    if spec
-        .race_categories
-        .iter()
-        .any(|category| category.eq_ignore_ascii_case(&race.category))
-    {
-        return true;
-    }
-    false
-}
-
 fn render_talent_selector(
     ui: &mut egui::Ui,
     id_prefix: &str,
@@ -6265,7 +6212,7 @@ fn render_talent_selector(
     let active_race = race_for_player(player, race_catalog);
     let mut categories: BTreeMap<&str, Vec<&TalentSpec>> = BTreeMap::new();
     for spec in talent_catalog.entries() {
-        if !racial_talent_matches(spec, active_race) {
+        if !game_logic::talent_matches_race(spec, active_race) {
             continue;
         }
         let category = if spec.category.trim().is_empty() {
@@ -7202,6 +7149,28 @@ mod tests {
             assert!(app.fighter_presets.get(selected) == Some(&bundled));
             assert_eq!(app.players[0].armor_material_tier, 5);
         }
+    }
+
+    #[test]
+    fn changing_a_preset_race_survives_saving_without_reapplying_bonuses() {
+        let mut app = SimGuiApp::new();
+        let player = &mut app.players[0];
+        let original = data::bundled_arthur_preset();
+        apply_fighter_preset(player, &original, &app.weapon_catalog, &app.armor_catalog,
+            &app.shield_catalog, &app.race_catalog);
+        let arborite = app.race_catalog.iter().find(|r| r.id == "arborite");
+        player.dex_base = 24;
+        game_logic::change_player_race(player, &app.race_catalog, arborite, &app.talent_catalog);
+        assert_eq!((player.strength_base, player.dex_base, player.wisdom), (17, 25, 10));
+        assert!(!player.talents.iter().any(|t| t.id == "remarkability"));
+        let saved = fighter_preset_from_player(player, &app.weapon_catalog, &app.armor_catalog,
+            &app.shield_catalog, "Changed Arthur");
+        apply_fighter_preset(player, &saved, &app.weapon_catalog, &app.armor_catalog,
+            &app.shield_catalog, &app.race_catalog);
+        let midlander = app.race_catalog.iter().find(|r| r.id == "midlander");
+        game_logic::change_player_race(player, &app.race_catalog, midlander, &app.talent_catalog);
+        assert_eq!((player.strength_base, player.dex_base, player.wisdom), (19, 24, 13));
+        assert_eq!((player.dex_pct, player.strength_pct), (97, 10));
     }
 
     #[test]
