@@ -81,6 +81,7 @@ pub fn apply_npc_preset(
         configured.talents = loadout.talents.clone();
         *player = configured;
     }
+    player.nearhuman_biped = preset.nearhuman_biped;
     player.name = preset.name.clone();
     player.npc_preset = Some(id);
     player.fighter_preset = None;

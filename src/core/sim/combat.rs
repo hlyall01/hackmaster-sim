@@ -1,4 +1,5 @@
 use rand::Rng;
+use super::AssassinationEffect;
 use super::damage_sources::{DamageSource, ImpactSource};
 
 use crate::core::rules::{DamageExprCache, clean_damage_expr, penetrating_roll, roll_damage_expr};
@@ -15,6 +16,10 @@ use super::types::{
 use std::sync::Arc;
 
 const CURSE_OF_AXE_D6_TRIGGERS: &[i32] = &[4, 5, 6];
+
+#[cfg(test)]
+#[path = "assassination_tests.rs"]
+mod assassination_tests;
 
 #[cfg(test)]
 #[path = "mounted_damage_tests.rs"]
@@ -239,6 +244,7 @@ pub(crate) fn resolve_echo(
             weapon_slot: echo.weapon_slot,
             use_jab: false,
             is_ranged: echo.is_ranged,
+            assassination: None,
             trauma_applied: trauma_seconds.is_some(),
             trauma_seconds,
             roll,
@@ -777,6 +783,7 @@ pub(crate) struct AttackOutcome {
     pub(super) weapon_slot: WeaponSlot,
     pub(super) use_jab: bool,
     pub(super) is_ranged: bool,
+    pub(super) assassination: Option<AssassinationEffect>,
     pub(super) trauma_applied: bool,
     pub(super) trauma_seconds: Option<i32>,
     pub(super) roll: AttackRollBreakdown,
@@ -802,6 +809,7 @@ pub(crate) struct CounterAttackOutcome {
     pub(super) weapon_slot: WeaponSlot,
     pub(super) use_jab: bool,
     pub(super) is_ranged: bool,
+    pub(super) assassination: Option<AssassinationEffect>,
     pub(super) trauma_applied: bool,
     pub(super) trauma_seconds: Option<i32>,
     pub(super) roll: AttackRollBreakdown,
@@ -1564,27 +1572,39 @@ pub(crate) fn maybe_apply_trauma(
     damage: i32,
     rng: &mut impl Rng,
 ) -> Option<i32> {
-    maybe_apply_trauma_with_failure(combatants, defender_idx, damage, false, rng)
+    let threshold = combatants[defender_idx].sheet.vitals.threshold_of_pain;
+    roll_trauma(&mut combatants[defender_idx], damage, threshold, false, rng)
 }
 
-fn maybe_apply_trauma_with_failure(
-    combatants: &mut [Combatant], defender_idx: usize, damage: i32,
+fn weapon_trauma(
+    defender: &mut Combatant, damage: i32, reduction: u8, automatic_failure: bool,
+    rng: &mut impl Rng,
+) -> (Option<i32>, Option<AssassinationEffect>) {
+    let reduction = if defender.nearhuman_biped { reduction } else { 0 };
+    let threshold = defender.sheet.vitals.threshold_of_pain.saturating_sub(i32::from(reduction));
+    let Some(duration) = roll_trauma(defender, damage, threshold, automatic_failure, rng) else {
+        return (None, None);
+    };
+    if reduction == 0 || defender.state.hp.saturating_add(damage) <= 0 {
+        return (Some(duration), None);
+    }
+    let effect = defender.apply_assassination(damage.saturating_sub(threshold), duration, rng);
+    (Some(duration), effect)
+}
+
+fn roll_trauma(
+    defender: &mut Combatant, damage: i32, pain_threshold: i32,
     automatic_failure: bool, rng: &mut impl Rng,
 ) -> Option<i32> {
-    let pain_threshold = combatants[defender_idx].sheet.vitals.threshold_of_pain;
-    if damage <= pain_threshold {
+    if damage <= 0 || damage < pain_threshold {
         return None;
     }
-    let con_half = (combatants[defender_idx].sheet.vitals.constitution as i32) / 2;
-    let trauma_die_sides = combatants[defender_idx]
-        .sheet
-        .vitals
-        .trauma_die_sides
-        .max(1);
-    let trauma_penetrating = combatants[defender_idx].sheet.vitals.trauma_die_penetrating;
-    let force_twenty = combatants[defender_idx].state.force_trauma_roll_20;
+    let con_half = (defender.sheet.vitals.constitution as i32) / 2;
+    let trauma_die_sides = defender.sheet.vitals.trauma_die_sides.max(1);
+    let trauma_penetrating = defender.sheet.vitals.trauma_die_penetrating;
+    let force_twenty = defender.state.force_trauma_roll_20;
     if force_twenty {
-        combatants[defender_idx].state.force_trauma_roll_20 = false;
+        defender.state.force_trauma_roll_20 = false;
     }
     let trauma_roll = if force_twenty {
         20
@@ -1603,9 +1623,9 @@ fn maybe_apply_trauma_with_failure(
         (trauma_roll - con_half).max(1) * 5
     };
     let duration = duration.max(1);
-    let remaining = combatants[defender_idx].state.trauma_remaining_seconds;
-    combatants[defender_idx].state.trauma_remaining_seconds = remaining.max(duration as i32);
-    combatants[defender_idx].state.clear_attack_timers();
+    let remaining = defender.state.trauma_remaining_seconds;
+    defender.state.trauma_remaining_seconds = remaining.max(duration as i32);
+    defender.state.clear_attack_timers();
     Some(duration as i32)
 }
 
@@ -1718,6 +1738,7 @@ fn resolve_eyesmite(
     combatants[defender_idx].state.aggressive_defense_pending = false;
     let mut damage = 0;
     let mut trauma_seconds = None;
+    let mut assassination = None;
     let mut impact = ImpactTotals::default();
     let detailed = combatants[attacker_idx].state.prepared.is_none();
     let mut damage_breakdown = None;
@@ -1740,6 +1761,11 @@ fn resolve_eyesmite(
             combatants[defender_idx].state.hp -= damage;
         }
         if damage > 0 {
+            // Eyesmite inflicts its own downtime. Assassination still needs a failed save.
+            let reduction = combatants[attacker_idx].assassination_reduction;
+            if reduction > 0 && combatants[defender_idx].nearhuman_biped {
+                (_, assassination) = weapon_trauma(&mut combatants[defender_idx], damage, reduction, false, rng);
+            }
             trauma_seconds = Some(apply_trauma_duration(
                 combatants,
                 defender_idx,
@@ -1786,6 +1812,7 @@ fn resolve_eyesmite(
         weapon_slot: WeaponSlot::Primary,
         use_jab: false,
         is_ranged: false,
+        assassination,
         trauma_applied: trauma_seconds.is_some(),
         trauma_seconds,
         roll,
@@ -2203,6 +2230,7 @@ fn resolve_counter_attack_with_rules<const STYLES: bool>(
     let detailed = combatants[attacker_idx].state.prepared.is_none();
     let mut damage_breakdown = None;
     let mut shield_damage_breakdown = None;
+    let mut assassination = None;
     let mut critical = None;
     let crit_trigger = force_critical || (allow_critical && attack_first >= crit_min_roll);
     let iron_multiplier = combatants[defender_idx].iron_dice_multiplier(
@@ -2373,7 +2401,8 @@ fn resolve_counter_attack_with_rules<const STYLES: bool>(
                 combatants[defender_idx].state.hp -= damage;
             }
             knockback_ft = knockback_rule.distance_ft(raw);
-            trauma_seconds = maybe_apply_trauma(combatants, defender_idx, damage, rng);
+            let reduction = combatants[attacker_idx].assassination_reduction;
+            (trauma_seconds, assassination) = weapon_trauma(&mut combatants[defender_idx], damage, reduction, false, rng);
             if let Some(crit) = critical.as_mut() {
                 if let Some(crit_seconds) = crit.trauma_seconds {
                     trauma_seconds =
@@ -2462,7 +2491,8 @@ fn resolve_counter_attack_with_rules<const STYLES: bool>(
                 if !defender_infinite_hp {
                     combatants[defender_idx].state.hp -= hp_damage;
                 }
-                trauma_seconds = maybe_apply_trauma(combatants, defender_idx, hp_damage, rng);
+                let reduction = combatants[attacker_idx].assassination_reduction;
+                (trauma_seconds, assassination) = weapon_trauma(&mut combatants[defender_idx], hp_damage, reduction, false, rng);
             }
             let breakage_raw = if defender_unbreakable_wall {
                 (raw - effective_shield_dr).max(0)
@@ -2539,6 +2569,7 @@ fn resolve_counter_attack_with_rules<const STYLES: bool>(
         weapon_slot,
         use_jab: false,
         is_ranged: false,
+        assassination,
         trauma_applied,
         trauma_seconds,
         roll,
@@ -2686,6 +2717,7 @@ fn resolve_attack_with_rules<const STYLES: bool>(
             weapon_slot,
             use_jab: attack_profile.use_jab,
             is_ranged,
+            assassination: None,
             trauma_applied: false,
             trauma_seconds: None,
             roll,
@@ -2781,6 +2813,9 @@ fn resolve_attack_with_rules<const STYLES: bool>(
     let range_mod = if is_ranged { weapon.ranged_styles.range_modifier(range_mod) } else { range_mod };
     let gravesend_ignores_armor = is_ranged && weapon.ranged_styles.gravesend_aim
         .is_some_and(super::GravesendAim::ignores_armor);
+    let reduction = if !is_ranged || distance_ft <= 20.0 {
+        combatants[attacker_idx].assassination_reduction
+    } else { 0 };
     let gravesend_forces_trauma = is_ranged && weapon.ranged_styles.gravesend_aim
         == Some(super::GravesendAim::ForceTrauma);
     let weapon_defense_bonus = take_weapon_defense_bonus(
@@ -2907,6 +2942,7 @@ fn resolve_attack_with_rules<const STYLES: bool>(
     let detailed = combatants[attacker_idx].state.prepared.is_none();
     let mut damage_breakdown = None;
     let mut shield_damage_breakdown = None;
+    let mut assassination = None;
     let mut critical = None;
     let mut crit_min_roll = {
         let attacker = &combatants[attacker_idx];
@@ -3172,7 +3208,7 @@ fn resolve_attack_with_rules<const STYLES: bool>(
             {
                 trauma_seconds = None;
             } else {
-                trauma_seconds = maybe_apply_trauma_with_failure(combatants, defender_idx, damage, gravesend_forces_trauma, rng);
+                (trauma_seconds, assassination) = weapon_trauma(&mut combatants[defender_idx], damage, reduction, gravesend_forces_trauma, rng);
                 if let Some(crit) = critical.as_mut() {
                     if let Some(crit_seconds) = crit.trauma_seconds {
                         trauma_seconds = Some(
@@ -3247,7 +3283,7 @@ fn resolve_attack_with_rules<const STYLES: bool>(
                 if !defender_infinite_hp {
                     combatants[defender_idx].state.hp -= hp_damage;
                 }
-                trauma_seconds = maybe_apply_trauma_with_failure(combatants, defender_idx, hp_damage, gravesend_forces_trauma, rng);
+                (trauma_seconds, assassination) = weapon_trauma(&mut combatants[defender_idx], hp_damage, reduction, gravesend_forces_trauma, rng);
             }
 
             let breakage_raw = if defender_unbreakable_wall {
@@ -3461,6 +3497,7 @@ fn resolve_attack_with_rules<const STYLES: bool>(
         weapon_slot,
         use_jab,
         is_ranged,
+        assassination,
         trauma_applied,
         trauma_seconds,
         roll,

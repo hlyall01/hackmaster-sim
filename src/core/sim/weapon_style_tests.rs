@@ -880,7 +880,7 @@ fn gravesend_second_tier_adds_two_attack_and_preserves_natural_and_shield_dr() {
 }
 
 #[test]
-fn gravesend_forces_failure_only_when_actual_damage_exceeds_pain_threshold() {
+fn gravesend_forces_failure_when_positive_damage_meets_pain_threshold() {
     for aim in [
         GravesendAim::InvertRange,
         GravesendAim::PierceArmor,
@@ -918,7 +918,7 @@ fn gravesend_forces_failure_only_when_actual_damage_exceeds_pain_threshold() {
             assert_eq!(outcome.damage, 20);
             assert_eq!(
                 outcome.trauma_applied,
-                aim == GravesendAim::ForceTrauma && threshold < 20
+                aim == GravesendAim::ForceTrauma && threshold <= 20
             );
         }
     }

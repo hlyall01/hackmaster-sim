@@ -240,6 +240,8 @@ pub struct NpcPreset {
     pub defense_mod: i32,
     pub armor_dr: i32,
     pub top: i32,
+    #[serde(default = "default_nearhuman")]
+    pub nearhuman_biped: bool,
     /// Total adjustment to catalog weapon speed, including equipment/style bonuses.
     #[serde(default)]
     pub speed_mod: Option<i32>,
@@ -348,6 +350,10 @@ impl CombatManeuverConfig {
     }
 }
 
+fn default_nearhuman() -> bool {
+    true
+}
+
 fn is_false(value: &bool) -> bool {
     !*value
 }
@@ -393,6 +399,8 @@ pub struct FighterPreset {
     pub offhand_iron_weapon: bool,
     #[serde(default)]
     pub racial_talents: sim::RacialTalentConfig,
+    #[serde(default = "default_nearhuman")]
+    pub nearhuman_biped: bool,
     #[serde(default)]
     pub ranged_weapon_setup: Option<sim::RangedWeaponSetup>,
     pub weapon_material_tier: i32,
@@ -485,6 +493,8 @@ pub struct PlayerConfig {
     pub offhand_iron_weapon: bool,
     #[serde(default)]
     pub racial_talents: sim::RacialTalentConfig,
+    #[serde(default = "default_nearhuman")]
+    pub nearhuman_biped: bool,
     #[serde(default)]
     pub ranged_weapon_setup: Option<sim::RangedWeaponSetup>,
     pub weapon_material_tier: i32,
@@ -562,6 +572,7 @@ impl PlayerConfig {
             iron_weapon: false,
             offhand_iron_weapon: false,
             racial_talents: sim::RacialTalentConfig::default(),
+            nearhuman_biped: true,
             ranged_weapon_setup: None,
             weapon_material_tier: 0,
             offhand_weapon_material_tier: 0,
@@ -690,6 +701,7 @@ struct TalentModifiers {
     defiant: bool,
     superior_defense: bool,
     edge_counter: bool,
+    assassination_reduction: u8,
     precognition: bool,
     prescience: bool,
     eyesmite: bool,
@@ -816,6 +828,7 @@ impl Default for TalentModifiers {
             defiant: false,
             superior_defense: false,
             edge_counter: false,
+            assassination_reduction: 0,
             precognition: false,
             prescience: false,
             eyesmite: false,
@@ -3091,6 +3104,11 @@ fn resolve_talent_modifiers_with_grants(
                 }
                 TalentEffect::IncomingCritDamageRollTwiceTakeLower => {
                     modifiers.defiant = true;
+                }
+                TalentEffect::Assassination => {
+                    if player.level >= 6 {
+                        modifiers.assassination_reduction = player.level.div_ceil(2);
+                    }
                 }
                 TalentEffect::Precognition => {
                     modifiers.precognition = true;
@@ -6176,6 +6194,8 @@ fn build_combatant_profile(
     };
 
     let mut combatant = Combatant::new(sheet);
+    combatant.assassination_reduction = modifiers.assassination_reduction;
+    combatant.nearhuman_biped = player.nearhuman_biped;
     combatant.configure_magic(sim::MagicProfile {
         level: player.level,
         loadout: player_spell_loadout(player),

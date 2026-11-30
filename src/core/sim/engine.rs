@@ -745,6 +745,16 @@ impl SimState {
         }
     }
 
+    /// Resolve ten seconds of recovery without extending the recorded fight time.
+    pub fn advance_postcombat_bleeding(&mut self) {
+        if !self.done { return; }
+        for _ in 0..10 {
+            for actor in &mut self.combatants {
+                actor.tick_assassination(&mut self.rng);
+            }
+        }
+    }
+
     pub fn tick(&mut self) {
         if self.done {
             return;
@@ -762,6 +772,7 @@ impl SimState {
         } else { self.advance_spellcasting(); }
         for combatant in &mut self.combatants {
             combatant.state.knockback_applied_this_tick = false;
+            combatant.tick_assassination(&mut self.rng);
             if combatant.state.trauma_remaining_seconds > 0 {
                 combatant.state.total_trauma_seconds_suffered = combatant
                     .state
@@ -2612,6 +2623,7 @@ impl SimState {
                             is_ranged: event.is_ranged,
                             trauma_applied: event.trauma_applied,
                             trauma_seconds: event.trauma_seconds,
+                            assassination: event.assassination,
                             roll: event.roll,
                             damage_breakdown: event.damage_breakdown,
                             shield_damage_breakdown: event.shield_damage_breakdown,
@@ -2672,6 +2684,7 @@ impl SimState {
                                 is_ranged: counter.is_ranged,
                                 trauma_applied: counter.trauma_applied,
                                 trauma_seconds: counter.trauma_seconds,
+                                assassination: counter.assassination,
                                 roll: counter.roll,
                                 damage_breakdown: counter.damage_breakdown,
                                 shield_damage_breakdown: counter.shield_damage_breakdown,
@@ -2930,6 +2943,7 @@ impl SimState {
                                 is_ranged: event.is_ranged,
                                 trauma_applied: event.trauma_applied,
                                 trauma_seconds: event.trauma_seconds,
+                            assassination: event.assassination,
                                 roll: event.roll,
                                 damage_breakdown: event.damage_breakdown,
                                 shield_damage_breakdown: event.shield_damage_breakdown,
@@ -2990,6 +3004,7 @@ impl SimState {
                                     is_ranged: counter.is_ranged,
                                     trauma_applied: counter.trauma_applied,
                                     trauma_seconds: counter.trauma_seconds,
+                                assassination: counter.assassination,
                                     roll: counter.roll,
                                     damage_breakdown: counter.damage_breakdown,
                                     shield_damage_breakdown: counter.shield_damage_breakdown,

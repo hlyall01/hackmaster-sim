@@ -100,6 +100,13 @@ pub fn format_combat_event(event: &CombatEvent, combatants: &[Combatant]) -> Str
             if let Some(seconds) = attack.trauma_seconds {
                 details.push(format!("trauma {}s", seconds));
             }
+            if let Some(effect) = attack.assassination {
+                details.push(match effect {
+                    AssassinationEffect::Silenced(s) => format!("Assassination: silenced {s}s"),
+                    AssassinationEffect::Unconscious(s) => format!("Assassination: unconscious {s}s"),
+                    AssassinationEffect::BleedingOut => "Assassination: bleeding out".into(),
+                });
+            }
             if let Some(crit) = attack.critical.as_ref() {
                 let mut crit_parts = vec![format!("sev {}", crit.severity)];
                 if crit.instant_kill {

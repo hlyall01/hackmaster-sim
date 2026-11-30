@@ -373,7 +373,7 @@ impl Combatant {
         SpellKind::EchoStrike.catalog_entry().components.validate(
             self.magic.talents,
             !loadout.arms_restricted,
-            !loadout.silenced,
+            self.can_speak(),
             false,
         )?;
         Ok(cost)
@@ -524,7 +524,7 @@ impl Combatant {
         definition.components.validate(
             self.magic.talents,
             !self.magic.loadout.arms_restricted,
-            !self.magic.loadout.silenced,
+            self.can_speak(),
             false,
         )?;
         self.begin_validated_spell(definition, effect, essence_index, cost, now);
@@ -819,7 +819,7 @@ impl Combatant {
                 .validate(
                     self.magic.talents,
                     !self.magic.loadout.arms_restricted,
-                    !self.magic.loadout.silenced,
+                    self.can_speak(),
                     now >= cast.completes_at,
                 )
                 .is_err()

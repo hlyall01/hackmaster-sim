@@ -42,6 +42,7 @@ pub(crate) fn resolve_basic_attack(
         is_ranged: outcome.is_ranged,
         trauma_applied: outcome.trauma_applied,
         trauma_seconds: outcome.trauma_seconds,
+        assassination: outcome.assassination,
         roll: outcome.roll,
         damage_breakdown: outcome.damage_breakdown,
         shield_damage_breakdown: outcome.shield_damage_breakdown,

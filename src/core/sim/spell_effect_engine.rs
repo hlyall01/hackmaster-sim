@@ -75,7 +75,7 @@ impl SimState {
         }
         let c = &self.combatants[caster];
         request.definition.components.validate(c.magic.talents, !c.magic.loadout.arms_restricted,
-            !c.magic.loadout.silenced, false).ok()?;
+            c.can_speak(), false).ok()?;
         rates[caster] = rates[caster].min(5.0);
         let mut distance = self.grid_distance_tiles(0, 1)?;
         if distance >= (1 << 23) { return None; }

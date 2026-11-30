@@ -21,6 +21,8 @@ mod movement;
 mod ranged_styles;
 mod weapon_setups;
 pub use weapon_setups::{WeaponSetup, RangedWeaponSetup, WeaponSetups, WeaponSetupState, PendingWeaponSetup};
+mod assassination;
+pub use assassination::{AssassinationEffect, AssassinationState, BleedOut};
 mod arborite;
 pub use arborite::{ArboriteProfile, ArboriteState, RacialTalentConfig};
 pub use ranged_styles::{BowPace, GravesendAim, RangedStyleConfig, RangedStyleProfile};
@@ -73,6 +75,7 @@ pub(crate) fn counter_event(counter: combat::CounterAttackOutcome) -> AttackEven
         is_ranged: counter.is_ranged,
         trauma_applied: counter.trauma_applied,
         trauma_seconds: counter.trauma_seconds,
+        assassination: counter.assassination,
         roll: counter.roll,
         damage_breakdown: counter.damage_breakdown,
         shield_damage_breakdown: counter.shield_damage_breakdown,

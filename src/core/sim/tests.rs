@@ -574,6 +574,7 @@ fn player_config_from_preset(
     player.iron_weapon = preset.iron_weapon;
     player.offhand_iron_weapon = preset.offhand_iron_weapon;
     player.racial_talents = preset.racial_talents;
+    player.nearhuman_biped = preset.nearhuman_biped;
     player.weapon_material_tier = preset.weapon_material_tier;
     player.offhand_weapon_material_tier = preset.offhand_weapon_material_tier;
     player.armor_material_tier = preset.armor_material_tier;

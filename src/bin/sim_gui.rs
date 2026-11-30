@@ -1548,6 +1548,11 @@ impl SimGuiApp {
                     "{} HP: {}",
                     self.sim.combatants[1].sheet.name, self.sim.combatants[1].state.hp
                 ));
+                if self.sim.done && self.sim.combatants.iter().any(|c| matches!(
+                    c.state.assassination.bleed_out, sim::BleedOut::Bleeding { .. }
+                )) && ui.button("Advance bleeding checks by 10 seconds").clicked() {
+                    self.sim.advance_postcombat_bleeding();
+                }
                 let mut spell_action = None;
                 for (index, combatant) in self.sim.combatants.iter().enumerate() {
                     if combatant.sheet.modifiers.apply_i32(0, sim::StatIdI32::FlagIdealSelf) > 0 {
@@ -1570,6 +1575,21 @@ impl SimGuiApp {
                     if let Some(woad) = combatant.state.active_effects.iter().find(|e| e.id == "racial_warrior_woad") {
                         ui.small(format!("{}: Warrior Woad — STR {}/{:02}, +6 Defense, {}s", combatant.sheet.name,
                             combatant.current_strength().base, combatant.current_strength().percentile, woad.remaining_seconds));
+                    }
+                    let injury = &combatant.state.assassination;
+                    match injury.bleed_out {
+                        sim::BleedOut::Bleeding { seconds_until_check } => {
+                            ui.small(format!("{} is bleeding out (next check in {seconds_until_check}s)", combatant.sheet.name));
+                        }
+                        sim::BleedOut::Stable => { ui.small(format!("{} has stabilized", combatant.sheet.name)); }
+                        sim::BleedOut::Dead => { ui.small(format!("{} died from bleeding", combatant.sheet.name)); }
+                        sim::BleedOut::None if injury.unconscious_seconds > 0 => {
+                            ui.small(format!("{} is unconscious for {}s", combatant.sheet.name, injury.unconscious_seconds));
+                        }
+                        sim::BleedOut::None if injury.silenced_seconds > 0 => {
+                            ui.small(format!("{} is silenced for {}s", combatant.sheet.name, injury.silenced_seconds));
+                        }
+                        sim::BleedOut::None => {}
                     }
                     if combatant.state.arborite.unconscious_seconds > 0 {
                         ui.small(format!("{}: unconscious (Warrior Woad), {}s", combatant.sheet.name, combatant.state.arborite.unconscious_seconds));
@@ -4882,6 +4902,8 @@ fn render_player_editor(
                     ui.add(egui::DragValue::new(&mut player.environment.temperature_c).speed(1));
                 });
                 ui.separator();
+                ui.checkbox(&mut player.nearhuman_biped, "Nearhuman biped")
+                    .on_hover_text("Eligible target for Assassination, regardless of size.");
                 render_racial_talent_settings(ui, player);
                 ui.label("Misc roll modifiers");
                 let mut misc_row = |label: &str, value: &mut i32| {
@@ -5675,6 +5697,7 @@ fn apply_fighter_preset(
     player.iron_weapon = preset.iron_weapon;
     player.offhand_iron_weapon = preset.offhand_iron_weapon;
     player.racial_talents = preset.racial_talents;
+    player.nearhuman_biped = preset.nearhuman_biped;
     player.masterwork = preset.masterwork.clone();
     player.weapon_material_tier = preset.weapon_material_tier;
     player.offhand_weapon_material_tier = preset.offhand_weapon_material_tier;
@@ -5841,6 +5864,7 @@ fn fighter_preset_from_player(
         iron_weapon: player.iron_weapon,
         offhand_iron_weapon: player.offhand_iron_weapon,
         racial_talents: player.racial_talents,
+        nearhuman_biped: player.nearhuman_biped,
         masterwork: player.masterwork.clone(),
         weapon_material_tier: player.weapon_material_tier,
         offhand_weapon_material_tier: player.offhand_weapon_material_tier,

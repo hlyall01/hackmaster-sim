@@ -350,6 +350,7 @@ pub enum TalentEffect {
     },
     IgnoreAncillaryCritEffects,
     IncomingCritDamageRollTwiceTakeLower,
+    Assassination,
     Precognition,
     Prescience,
     Eyesmite,

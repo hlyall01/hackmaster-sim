@@ -2867,7 +2867,7 @@
     {
       "id": "assassination",
       "name": "Assassination",
-      "description": "Requires 6th level. Reduce a nearhuman biped opponent's Threshold of Pain by 1 per two levels (rounded up). Damage results far exceeding the ToP threshold impose silence, unconsciousness, or bleeding out based on the margin. Usable with ranged weapons only within 20 feet. Rogue requirements apply (see references/rogue.md).",
+      "description": "Requires 6th level. Reduce a nearhuman biped opponent's Threshold of Pain by 1 per two levels (rounded up). On a failed Trauma save, damage at least 5 above adjusted ToP silences the target during trauma, 10 above knocks it unconscious for d6p minutes, and 15 above drops it to zero HP and starts bleeding out. Usable with ranged weapons only within 20 feet. Rogue requirements apply (see references/rogue.md).",
       "cost_bp": 35,
       "category": "Rogue",
       "requirements": [
@@ -2887,7 +2887,11 @@
         }
       ],
       "max_rank": 1,
-      "effects": []
+      "effects": [
+        {
+          "type": "assassination"
+        }
+      ]
     },
     {
       "id": "backstab",

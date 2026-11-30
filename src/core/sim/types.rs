@@ -370,6 +370,7 @@ pub struct CombatantState {
     pub(super) prepared: Option<Arc<super::prepared_fighter::PreparedFighter>>,
     pub weapon_setup: super::WeaponSetupState,
     pub arborite: super::ArboriteState,
+    pub assassination: super::AssassinationState,
     pub attack_events: u64,
     pub magic: super::magic::MagicState,
     pub hp: i32,
@@ -454,6 +455,8 @@ pub struct CombatantTacticalProfile {
 
 #[derive(Clone, Debug)]
 pub struct Combatant {
+    pub nearhuman_biped: bool,
+    pub assassination_reduction: u8,
     pub weapon_setups: Option<Arc<super::WeaponSetups>>,
     pub arborite: super::ArboriteProfile,
     pub magic: super::magic::MagicProfile,
@@ -572,6 +575,7 @@ pub struct AttackEvent {
     pub weapon_slot: WeaponSlot,
     pub use_jab: bool,
     pub is_ranged: bool,
+    pub assassination: Option<super::AssassinationEffect>,
     pub trauma_applied: bool,
     pub trauma_seconds: Option<i32>,
     pub roll: AttackRollBreakdown,
@@ -765,6 +769,7 @@ impl CombatantState {
             hp: sheet.vitals.max_hp,
             weapon_setup: super::WeaponSetupState::default(),
             arborite: super::ArboriteState::default(),
+            assassination: super::AssassinationState::default(),
             next_attack_time_primary: None,
             next_attack_time_secondary: None,
             defense_plus_four_ready: false,
@@ -913,6 +918,8 @@ impl Combatant {
     pub fn new_with_team(sheet: CombatantSheet, team_id: u8) -> Self {
         let state = CombatantState::new(&sheet);
         Self {
+            nearhuman_biped: true,
+            assassination_reduction: 0,
             weapon_setups: None,
             arborite: super::ArboriteProfile::default(),
             magic: super::magic::MagicProfile::default(),
