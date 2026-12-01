@@ -4847,25 +4847,17 @@ fn render_player_editor(
                 );
                 ui.separator();
                 ui.label("Abilities");
-                ability_percentile_editor(
-                    ui,
-                    &format!("{id_prefix}_str"),
-                    "STR",
-                    &mut player.strength_base,
-                    &mut player.strength_pct,
-                );
-                ability_percentile_editor(
-                    ui,
-                    &format!("{id_prefix}_dex"),
-                    "DEX",
-                    &mut player.dex_base,
-                    &mut player.dex_pct,
-                );
-                ability_slider(ui, "INT", &mut player.intelligence);
-                ability_slider(ui, "WIS", &mut player.wisdom);
-                ability_slider(ui, "CON", &mut player.constitution);
-                ability_slider(ui, "LKS", &mut player.looks);
-                ability_slider(ui, "CHA", &mut player.charisma);
+                for (label, base, fractional) in [
+                    ("STR", &mut player.strength_base, &mut player.strength_pct),
+                    ("DEX", &mut player.dex_base, &mut player.dex_pct),
+                    ("INT", &mut player.intelligence, &mut player.intelligence_pct),
+                    ("WIS", &mut player.wisdom, &mut player.wisdom_pct),
+                    ("CON", &mut player.constitution, &mut player.constitution_pct),
+                    ("LKS", &mut player.looks, &mut player.looks_pct),
+                    ("CHA", &mut player.charisma, &mut player.charisma_pct),
+                ] {
+                    ability_percentile_editor(ui, label, base, fractional);
+                }
 
                 ui.separator();
                 render_weapon_masteries(ui, id_prefix, player);
@@ -5589,10 +5581,15 @@ fn apply_fighter_preset(
     player.dex_base = preset.dex_base;
     player.dex_pct = preset.dex_pct;
     player.intelligence = preset.intelligence;
+    player.intelligence_pct = preset.intelligence_pct;
     player.wisdom = preset.wisdom;
+    player.wisdom_pct = preset.wisdom_pct;
     player.constitution = preset.constitution;
+    player.constitution_pct = preset.constitution_pct;
     player.looks = preset.looks;
+    player.looks_pct = preset.looks_pct;
     player.charisma = preset.charisma;
+    player.charisma_pct = preset.charisma_pct;
     player.ranged_weapon_setup = preset.ranged_weapon_setup.clone();
     player.iron_weapon = preset.iron_weapon;
     player.offhand_iron_weapon = preset.offhand_iron_weapon;
@@ -5761,10 +5758,15 @@ fn fighter_preset_from_player(
         dex_base: player.dex_base,
         dex_pct: player.dex_pct,
         intelligence: player.intelligence,
+        intelligence_pct: player.intelligence_pct,
         wisdom: player.wisdom,
+        wisdom_pct: player.wisdom_pct,
         constitution: player.constitution,
+        constitution_pct: player.constitution_pct,
         looks: player.looks,
+        looks_pct: player.looks_pct,
         charisma: player.charisma,
+        charisma_pct: player.charisma_pct,
         weapon,
         offhand_weapon,
         armor,
@@ -5956,32 +5958,21 @@ fn race_adjustment_summary(race: &RaceSpec) -> String {
     }
 }
 
-fn ability_percentile_editor(
-    ui: &mut egui::Ui,
-    id: &str,
-    label: &str,
-    base: &mut u8,
-    percentile: &mut u8,
-) {
+fn ability_percentile_editor(ui: &mut egui::Ui, label: &str, base: &mut u8, percentile: &mut u8) {
     ui.horizontal(|ui| {
-        ui.label(label);
-        ui.add(egui::Slider::new(base, 1..=25).step_by(1.0));
-        let mut selection = *percentile;
-        searchable_select(
-            ui,
-            id,
-            format!("{:02}", percentile),
-            &mut selection,
-            (1u8..=100).map(|value| (value, format!("{value:02}"), true)),
+        let name = ui.label(label);
+        ui.add(egui::Slider::new(base, 1..=25).step_by(1.0))
+            .labelled_by(name.id);
+        let fractional = ui.add(
+            egui::DragValue::new(percentile)
+                .clamp_range(1..=100)
+                .speed(1)
+                .prefix("/")
+                .custom_formatter(|value, _| format!("{:02}", value as u8)),
         );
-        *percentile = selection;
-    });
-}
-
-fn ability_slider(ui: &mut egui::Ui, label: &str, value: &mut u8) {
-    ui.horizontal(|ui| {
-        ui.label(label);
-        ui.add(egui::Slider::new(value, 1..=25).step_by(1.0));
+        ui.ctx().accesskit_node_builder(fractional.id, |node| {
+            node.set_name(format!("{label} fractional"));
+        });
     });
 }
 
@@ -7161,6 +7152,35 @@ mod tests {
         game_logic::change_player_race(player, &app.race_catalog, midlander, &app.talent_catalog);
         assert_eq!((player.strength_base, player.dex_base, player.wisdom), (19, 24, 13));
         assert_eq!((player.dex_pct, player.strength_pct), (97, 10));
+    }
+
+    #[test]
+    fn fighter_preset_round_trips_exact_fractionals_and_defaults_missing_fields() {
+        let mut app = app_fixture();
+        let player = &mut app.players[0];
+        let fractions = |p: &PlayerConfig| [
+            p.strength_pct, p.dex_pct, p.intelligence_pct, p.wisdom_pct,
+            p.constitution_pct, p.looks_pct, p.charisma_pct,
+        ];
+        let expected = [37, 50, 51, 100, 2, 17, 83];
+        [player.strength_pct, player.dex_pct, player.intelligence_pct, player.wisdom_pct,
+            player.constitution_pct, player.looks_pct, player.charisma_pct] = expected;
+        let preset = fighter_preset_from_player(
+            player, &app.weapon_catalog, &app.armor_catalog, &app.shield_catalog, "Fractionals",
+        );
+        let mut json = serde_json::to_value(preset).unwrap();
+        let mut load = |json| {
+            let preset = serde_json::from_value(json).unwrap();
+            let restored = &mut app.players[1];
+            apply_fighter_preset(restored, &preset, &app.weapon_catalog, &app.armor_catalog,
+                &app.shield_catalog, &app.race_catalog);
+            fractions(restored)
+        };
+        assert_eq!(load(json.clone()), expected);
+        for key in ["intelligence_pct", "wisdom_pct", "constitution_pct", "looks_pct", "charisma_pct"] {
+            json.as_object_mut().unwrap().remove(key);
+        }
+        assert_eq!(load(json), [37, 50, 1, 1, 1, 1, 1]);
     }
 
     #[test]

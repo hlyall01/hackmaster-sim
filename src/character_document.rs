@@ -18,14 +18,32 @@ impl CharacterDocument {
         shields: &ShieldCatalog,
         npcs: &NpcPresetCatalog,
     ) -> Result<Self, String> {
+        let mut fields = Self::player_fields(player, weapons, armor, shields, npcs)?;
+        // Cloud drafts use exact document equality. Keep older characters clean on load.
+        for key in ["intelligence_pct", "wisdom_pct", "constitution_pct", "looks_pct", "charisma_pct"] {
+            if fields[key] == 1 {
+                fields.remove(key);
+            }
+        }
+        Ok(Self { schema_version: 1, player: Value::Object(fields) })
+    }
+
+    fn player_fields(
+        player: &PlayerConfig,
+        weapons: &WeaponCatalog,
+        armor: &ArmorCatalog,
+        shields: &ShieldCatalog,
+        npcs: &NpcPresetCatalog,
+    ) -> Result<serde_json::Map<String, Value>, String> {
         if player.ranged_weapon_setup.is_some() {
             crate::game_logic::player_for_ranged_setup(player, weapons, shields)?;
             if weapons.get(player.weapon_id).is_some_and(crate::game_logic::is_ranged_weapon) {
                 return Err("Choose a melee weapon for the melee setup".into());
             }
         }
-        let mut value = serde_json::to_value(player).map_err(|e| e.to_string())?;
-        let p = value.as_object_mut().ok_or("Invalid character")?;
+        let Value::Object(mut p) = serde_json::to_value(player).map_err(|e| e.to_string())? else {
+            return Err("Invalid character".into());
+        };
         p.insert("weapon_id".into(), Value::from(weapons.get(player.weapon_id).ok_or("Unknown weapon")?.name.clone()));
         p.insert("offhand_weapon_id".into(), match player.offhand_weapon_id {
             Some(id) => Value::from(weapons.get(id).ok_or("Unknown offhand weapon")?.name.clone()),
@@ -40,7 +58,7 @@ impl CharacterDocument {
         // Selection and temporary profile overrides are not character attributes.
         p.remove("fighter_preset");
         p.remove("active_weapon_style_ids");
-        Ok(Self { schema_version: 1, player: value })
+        Ok(p)
     }
 
     pub fn restore(
@@ -73,7 +91,7 @@ impl CharacterDocument {
         p.insert("fighter_preset".into(), Value::Null);
         p.insert("active_weapon_style_ids".into(), Value::Null);
         let restored: PlayerConfig = serde_json::from_value(value).map_err(|e| format!("Invalid character: {e}"))?;
-        let supported = Self::capture(&restored, weapons, armor, shields, npcs)?;
+        let supported = Self::player_fields(&restored, weapons, armor, shields, npcs)?;
         // Serde normally ignores unknown fields. Refuse to load newer documents
         // if saving them from this client would silently erase those fields.
         fn check_fields(input: &Value, output: &Value) -> Result<(), String> {
@@ -91,7 +109,7 @@ impl CharacterDocument {
             }
             Ok(())
         }
-        check_fields(&self.player, &supported.player)?;
+        check_fields(&self.player, &Value::Object(supported))?;
         Ok(restored)
     }
 }
@@ -122,6 +140,11 @@ mod tests {
         player.ranged_styles.whistling_wind_pace = crate::sim::BowPace::Run;
         player.ranged_styles.gravesend_aim = crate::sim::GravesendAim::ForceTrauma;
         player.intelligence = 17;
+        player.intelligence_pct = 73;
+        player.wisdom_pct = 22;
+        player.constitution_pct = 100;
+        player.looks_pct = 8;
+        player.charisma_pct = 49;
         player.offhand_weapon_id = Some(WeaponId::new(2));
         player.move_speed = 13.5;
         player.called_shot = true;
@@ -146,6 +169,24 @@ mod tests {
         let restored = doc.restore(&reordered, &armor, &shields, &npcs).unwrap();
         assert_eq!(weapons.get(player.weapon_id).unwrap().name, reordered.get(restored.weapon_id).unwrap().name);
         assert_eq!(doc, CharacterDocument::capture(&restored, &reordered, &armor, &shields, &npcs).unwrap());
+    }
+
+    #[test]
+    fn legacy_documents_round_trip_with_missing_or_explicit_default_fractionals() {
+        let (weapons, armor, shields) = data::load_catalogs().unwrap();
+        let npcs = Catalog::new(vec![]);
+        let player = PlayerConfig::new("Legacy character", WeaponId::new(0));
+        let legacy = CharacterDocument::capture(&player, &weapons, &armor, &shields, &npcs).unwrap();
+        let mut explicit = legacy.clone();
+        for key in ["intelligence_pct", "wisdom_pct", "constitution_pct", "looks_pct", "charisma_pct"] {
+            assert!(legacy.player.get(key).is_none());
+            explicit.player[key] = Value::from(1);
+        }
+        for doc in [&legacy, &explicit] {
+            let restored = doc.restore(&weapons, &armor, &shields, &npcs).unwrap();
+            assert!(restored == player);
+            assert_eq!(CharacterDocument::capture(&restored, &weapons, &armor, &shields, &npcs).unwrap(), legacy);
+        }
     }
 
     #[test]

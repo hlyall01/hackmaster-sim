@@ -352,6 +352,10 @@ impl CombatManeuverConfig {
     }
 }
 
+fn default_ability_percentile() -> u8 {
+    1
+}
+
 fn default_nearhuman() -> bool {
     true
 }
@@ -386,10 +390,20 @@ pub struct FighterPreset {
     pub dex_base: u8,
     pub dex_pct: u8,
     pub intelligence: u8,
+    #[serde(default = "default_ability_percentile")]
+    pub intelligence_pct: u8,
     pub wisdom: u8,
+    #[serde(default = "default_ability_percentile")]
+    pub wisdom_pct: u8,
     pub constitution: u8,
+    #[serde(default = "default_ability_percentile")]
+    pub constitution_pct: u8,
     pub looks: u8,
+    #[serde(default = "default_ability_percentile")]
+    pub looks_pct: u8,
     pub charisma: u8,
+    #[serde(default = "default_ability_percentile")]
+    pub charisma_pct: u8,
     pub weapon: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub offhand_weapon: Option<String>,
@@ -485,10 +499,20 @@ pub struct PlayerConfig {
     pub dex_base: u8,
     pub dex_pct: u8,
     pub intelligence: u8,
+    #[serde(default = "default_ability_percentile")]
+    pub intelligence_pct: u8,
     pub wisdom: u8,
+    #[serde(default = "default_ability_percentile")]
+    pub wisdom_pct: u8,
     pub constitution: u8,
+    #[serde(default = "default_ability_percentile")]
+    pub constitution_pct: u8,
     pub looks: u8,
+    #[serde(default = "default_ability_percentile")]
+    pub looks_pct: u8,
     pub charisma: u8,
+    #[serde(default = "default_ability_percentile")]
+    pub charisma_pct: u8,
     pub weapon_id: WeaponId,
     pub offhand_weapon_id: Option<WeaponId>,
     pub armor_id: ArmorId,
@@ -568,14 +592,19 @@ impl PlayerConfig {
             base_hp: DEFAULT_BASE_HP,
             move_speed: 20.0,
             strength_base: 10,
-            strength_pct: 1,
+            strength_pct: default_ability_percentile(),
             dex_base: 10,
-            dex_pct: 1,
+            dex_pct: default_ability_percentile(),
             intelligence: 10,
+            intelligence_pct: default_ability_percentile(),
             wisdom: 10,
+            wisdom_pct: default_ability_percentile(),
             constitution: 10,
+            constitution_pct: default_ability_percentile(),
             looks: 10,
+            looks_pct: default_ability_percentile(),
             charisma: 10,
+            charisma_pct: default_ability_percentile(),
             weapon_id,
             offhand_weapon_id: None,
             armor_id: ArmorId::new(0),
