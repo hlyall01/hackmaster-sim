@@ -1,7 +1,8 @@
 # Deploy the simulator and feature requests
 
 Production is https://sim-gui.com/. Every push/merge into `main` runs native tests,
-checks the Rust targets, builds WASM, and publishes the successful build to the
+checks the Rust targets, and builds the standard and SIMD WASM packages. These
+three jobs run in parallel. Once all three pass, the workflow publishes both packages to the
 `hackmaster-sim` Cloudflare Pages project. Pull requests do not publish production.
 
 Feature requests live at https://feature.sim-gui.com/. Both custom domains attach

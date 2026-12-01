@@ -14,6 +14,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--debug', action='store_true', help='Build faster with debug symbols')
     args = parser.parse_args()
+    # CI builds each package on its own runner. Local builds produce both.
+    package_filter = os.environ.get('SIM_GUI_WEB_PACKAGE')
+    if package_filter not in (None, 'pkg', 'pkg-simd'):
+        parser.error('SIM_GUI_WEB_PACKAGE must be pkg or pkg-simd')
     bindgen = os.environ.get('WASM_BINDGEN', 'wasm-bindgen')
     lock = tomllib.loads((ROOT / 'Cargo.lock').read_text())
     version = next(p['version'] for p in lock['package'] if p['name'] == 'wasm-bindgen')
@@ -37,6 +41,8 @@ def main():
         site.mkdir()
         wasm = target / 'wasm32-unknown-unknown' / ('debug' if args.debug else 'release') / 'sim_gui.wasm'
         for package, flags in [('pkg', []), ('pkg-simd', ['--features', 'wasm-simd-rng'])]:
+            if package_filter is not None and package_filter != package:
+                continue
             subprocess.run(command + flags, cwd=ROOT, check=True)
             subprocess.run([bindgen, str(wasm), '--target', 'web', '--out-dir', str(site / package),
                             '--out-name', 'sim_gui'], check=True)
@@ -44,7 +50,7 @@ def main():
             if source.is_file():
                 shutil.copy2(source, site / source.name)
         shutil.copy2(ROOT / 'assets/icon_sim_gui.png', site / 'icon.png')
-        # Only replace the previous site after both modules and all static assets are ready.
+        # Only replace the previous site after the requested modules and static assets are ready.
         previous = Path(staging) / 'previous'
         if output.exists():
             output.rename(previous)

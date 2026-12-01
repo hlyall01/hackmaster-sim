@@ -12,11 +12,20 @@ permissions:
   contents: read
 jobs:
   build:
+    name: ${{ matrix.part }}
+    strategy:
+      matrix:
+        part: [checks, pkg, pkg-simd]
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     env:
       CARGO_TERM_COLOR: always
       RUSTUP_TOOLCHAIN: 1.91.1
+      CACHE_PATHS: |
+        ~/.cargo/registry
+        ~/.cargo/git
+        ${{ matrix.part == 'checks' && 'target/debug' || 'target/release' }}
+        ${{ matrix.part != 'checks' && 'target/wasm32-unknown-unknown' || '' }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -26,6 +35,13 @@ jobs:
         run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target wasm32-unknown-unknown
       # Candidate builds must not write caches used by production.
       - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        id: cache
+        with:
+          path: ${{ env.CACHE_PATHS }}
+          key: release-${{ runner.os }}-${{ env.RUSTUP_TOOLCHAIN }}-${{ matrix.part }}-${{ hashFiles('Cargo.lock') }}
+      # Seed the split caches from the previous pipeline when available.
+      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        if: steps.cache.outputs.cache-hit != 'true'
         with:
           path: |
             ~/.cargo/registry
@@ -37,23 +53,28 @@ jobs:
           restore-keys: |
             web-${{ runner.os }}-${{ env.RUSTUP_TOOLCHAIN }}-${{ hashFiles('Cargo.lock') }}-
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        if: matrix.part == 'checks'
         with:
           node-version: '24'
       - name: Test request validation and patch restrictions
+        if: matrix.part == 'checks'
         run: |
           node --test server/*.test.mjs
           node --test scripts/test_worker_pool.mjs scripts/test_worker_controller.mjs
           PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts -p 'test_feature*.py'
       - name: Validate character service and recovery UI
+        if: matrix.part == 'checks'
         run: |
           npm ci --prefix cloud
           npm test --prefix cloud
           npm run check --prefix cloud
       - name: Test simulator and check native targets
+        if: matrix.part == 'checks'
         run: |
           cargo test --locked --lib --bin sim_gui
           cargo check --locked --all-targets
       - name: Install matching wasm-bindgen CLI
+        if: matrix.part != 'checks'
         env:
           VERSION: 0.2.106
           SHA256: 3f3e7ae0c0a7448fcb00e9fc284477e0315ac0f1ff8328f32f6bf9ac7fe4b02c
@@ -64,22 +85,32 @@ jobs:
           tar -xzf "$RUNNER_TEMP/bindgen.tar.gz" -C "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/$archive" >> "$GITHUB_PATH"
       - name: Build static WASM site
-        run: python3 scripts/build_web.py
+        if: matrix.part != 'checks'
+        env:
+          SIM_GUI_WEB_PACKAGE: ${{ matrix.part }}
+        run: |
+          python3 scripts/build_web.py
+          test -s "target/web/$SIM_GUI_WEB_PACKAGE/sim_gui.js"
+          test -s "target/web/$SIM_GUI_WEB_PACKAGE/sim_gui_bg.wasm"
       - name: Save cache only from reviewed main builds
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            target/debug
-            target/release
-            target/wasm32-unknown-unknown
-          key: web-${{ runner.os }}-${{ env.RUSTUP_TOOLCHAIN }}-${{ hashFiles('Cargo.lock') }}-${{ inputs.ref }}
+          path: ${{ env.CACHE_PATHS }}
+          key: ${{ steps.cache.outputs.cache-primary-key }}
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        if: matrix.part == 'pkg'
         with:
           name: ${{ inputs.artifact }}
-          path: target/web/
+          path: |
+            target/web/
+            !target/web/pkg-simd/**
           if-no-files-found: error
           retention-days: 7
-          compression-level: 9
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        if: matrix.part == 'pkg-simd'
+        with:
+          name: ${{ inputs.artifact }}-simd
+          path: target/web/pkg-simd/
+          if-no-files-found: error
+          retention-days: 7
