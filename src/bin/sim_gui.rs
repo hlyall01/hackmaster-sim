@@ -190,7 +190,6 @@ struct SimGuiApp {
     talent_catalog: TalentCatalog,
     npc_presets: NpcPresetCatalog,
     fighter_presets: FighterPresetCatalog,
-    fighter_preset_names: [String; 2],
     tactical_presets: Vec<TacticalPreset>,
     tactical_drafts: [TacticalPolicy; 2],
     tactical_preset_indices: [usize; 2],
@@ -357,7 +356,6 @@ impl SimGuiApp {
             talent_catalog,
             npc_presets,
             fighter_presets,
-            fighter_preset_names: ["Arthur Du Randt".to_string(), "Volfango Drakos".to_string()],
             tactical_presets,
             tactical_drafts: [TacticalPolicy::default(), TacticalPolicy::default()],
             tactical_preset_indices: [0, 0],
@@ -442,10 +440,8 @@ impl SimGuiApp {
         // A different same-name save remains selectable and must not be bound to this fighter.
         if bundled.is_some() && saved != Some(preset) {
             player.fighter_preset = None;
-            self.fighter_preset_names[idx].clear();
         } else {
             player.fighter_preset = saved_id;
-            self.fighter_preset_names[idx] = preset.name.clone();
         }
         if idx == 0 {
             self.ego_tool.use_fighter_preset(preset);
@@ -1750,15 +1746,14 @@ impl SimGuiApp {
             egui::Window::new(title)
                 .id(egui::Id::new(format!("player_editor_{idx}")))
                 .open(&mut open)
-                .default_size(if self.player_editor_tabs[idx] == PlayerEditorTab::Macros {
-                    egui::vec2(960.0, 900.0)
-                } else {
-                    egui::vec2(560.0, 740.0)
+                .default_size(match self.player_editor_tabs[idx] {
+                    PlayerEditorTab::Core => egui::vec2(600.0, 550.0),
+                    PlayerEditorTab::Macros => egui::vec2(960.0, 900.0),
+                    _ => egui::vec2(560.0, 740.0),
                 })
                 .resizable(true)
                 .show(ctx, |ui| {
                     let id_prefix = if idx == 0 { "p1" } else { "p2" };
-                    let fighter_preset_name = &mut self.fighter_preset_names[idx];
                     let damage_plot_iterations = &mut self.damage_plot_iterations[idx];
                     let damage_roll_plot = &mut self.damage_roll_plots[idx];
                     let tactical_draft = &mut self.tactical_drafts[idx];
@@ -1788,7 +1783,6 @@ impl SimGuiApp {
                         &self.talent_catalog,
                         &self.npc_presets,
                         &mut self.fighter_presets,
-                        fighter_preset_name,
                         &mut self.job_message,
                         &mut self.player_editor_tabs[idx],
                         &mut self.talent_category_tabs[idx],
@@ -3990,7 +3984,6 @@ fn render_player_editor(
     talent_catalog: &TalentCatalog,
     npc_presets: &NpcPresetCatalog,
     fighter_presets: &mut FighterPresetCatalog,
-    fighter_preset_name: &mut String,
     preset_message: &mut Option<String>,
     active_tab: &mut PlayerEditorTab,
     talent_category_tab: &mut String,
@@ -4045,15 +4038,19 @@ fn render_player_editor(
             active_tab.label()
         ))
         .auto_shrink([false, false])
-        .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysVisible)
+        .scroll_bar_visibility(if *active_tab == PlayerEditorTab::Core {
+            egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded
+        } else {
+            egui::scroll_area::ScrollBarVisibility::AlwaysVisible
+        })
         .show(ui, |ui| match *active_tab {
         PlayerEditorTab::Macros => macro_panel.show(ui, player, opponent, weapon_catalog,
             armor_catalog, shield_catalog, npc_presets, talent_catalog),
         PlayerEditorTab::Core => {
             #[cfg(target_arch = "wasm32")]
             cloud::show_core(ui, if id_prefix == "p1" { 0 } else { 1 });
-            if !fighter_presets.is_empty() {
-                ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
+                if !fighter_presets.is_empty() {
                     ui.label("Fighter preset");
                     let mut selection = player
                         .fighter_preset
@@ -4097,8 +4094,6 @@ fn render_player_editor(
                                 );
                                 *tactical_draft = player.tactical_policy.clone();
                                 player.npc_preset = None;
-                                fighter_preset_name.clear();
-                                fighter_preset_name.push_str(preset.name.as_str());
                             }
                         } else {
                             reset_player_to_blank_slate(
@@ -4108,47 +4103,10 @@ fn render_player_editor(
                                 shield_catalog,
                             );
                             *tactical_draft = player.tactical_policy.clone();
-                            fighter_preset_name.clear();
                         }
                     }
-                });
-            }
-            let save_enabled =
-                !fighter_preset_name.trim().is_empty() && player.npc_preset.is_none();
-            ui.horizontal(|ui| {
-                ui.label("Save as");
-                ui.text_edit_singleline(fighter_preset_name);
-                if ui
-                    .add_enabled(save_enabled, egui::Button::new("Save preset"))
-                    .clicked()
-                {
-                    let name = fighter_preset_name.trim();
-                    if !name.is_empty() {
-                        let preset = fighter_preset_from_player(
-                            player,
-                            weapon_catalog,
-                            armor_catalog,
-                            shield_catalog,
-                            name,
-                        );
-                        *preset_message = Some(match save_fighter_preset_with(
-                            fighter_presets,
-                            &mut player.fighter_preset,
-                            preset,
-                            |presets| data::save_fighter_presets(FIGHTER_PRESETS_PATH, presets),
-                        ) {
-                            Ok(()) => format!("Saved fighter preset '{name}'."),
-                            Err(err) => format!("Could not save fighter preset '{name}': {err}"),
-                        });
-                    }
                 }
-                if player.npc_preset.is_some() {
-                    ui.label("Disabled while NPC preset is active.");
-                }
-            });
-
-            if !npc_presets.is_empty() {
-                ui.horizontal(|ui| {
+                if !npc_presets.is_empty() {
                     ui.label("NPC preset");
                     let mut selection = player
                         .npc_preset
@@ -4185,32 +4143,61 @@ fn render_player_editor(
                             player.npc_preset = None;
                         }
                     }
-                });
-                if let Some(preset) = player.npc_preset.and_then(|id| npc_presets.get(id)) {
-                    player.name = preset.name.clone();
-                    ui.label(format!(
-                        "Preset: HP {} | ATT {} | DEF {} | DR {} | DMG +{} | TOP {}",
-                        preset.hp,
-                        preset.attack_bonus,
-                        preset.defense_mod,
-                        preset.armor_dr,
-                        preset.damage_bonus,
-                        preset.top
-                    ));
-                    if let Some(speed) = preset.speed_mod {
-                        ui.label(format!("SP {speed:+}"));
-                    }
-                    if let Some(dr) = preset.shield_dr {
-                        ui.label(format!("Shield DR {dr}"));
-                    }
+                }
+            });
+            if let Some(preset) = player.npc_preset.and_then(|id| npc_presets.get(id)) {
+                player.name = preset.name.clone();
+                ui.label(format!(
+                    "Preset: HP {} | ATT {} | DEF {} | DR {} | DMG +{} | TOP {}",
+                    preset.hp,
+                    preset.attack_bonus,
+                    preset.defense_mod,
+                    preset.armor_dr,
+                    preset.damage_bonus,
+                    preset.top
+                ));
+                if let Some(speed) = preset.speed_mod {
+                    ui.label(format!("SP {speed:+}"));
+                }
+                if let Some(dr) = preset.shield_dr {
+                    ui.label(format!("Shield DR {dr}"));
                 }
             }
 
             let npc_active = player.npc_preset.is_some();
             ui.add_enabled_ui(!npc_active, |ui| {
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     ui.label("Name");
                     ui.text_edit_singleline(&mut player.name);
+                    let name = player.name.trim();
+                    let save_clicked = if npc_active || name.is_empty() {
+                        ui.add_enabled(false, egui::Button::new("Save preset"));
+                        false
+                    } else if preset_name_belongs_to_other_fighter(player, fighter_presets) {
+                        ui.menu_button("Save preset", |ui| {
+                            let replace = ui.button(format!("Replace preset '{name}'")).clicked();
+                            if replace {
+                                ui.close_menu();
+                            }
+                            replace
+                        }).inner.unwrap_or(false)
+                    } else {
+                        ui.button("Save preset").clicked()
+                    };
+                    if save_clicked {
+                        let preset = fighter_preset_from_player(
+                            player, weapon_catalog, armor_catalog, shield_catalog, name,
+                        );
+                        *preset_message = Some(match save_fighter_preset_with(
+                            fighter_presets,
+                            &mut player.fighter_preset,
+                            preset,
+                            |presets| data::save_fighter_presets(FIGHTER_PRESETS_PATH, presets),
+                        ) {
+                            Ok(()) => format!("Saved fighter preset '{name}'."),
+                            Err(err) => format!("Could not save fighter preset '{name}': {err}"),
+                        });
+                    }
                 });
                 if !race_catalog.is_empty() {
                     render_race_selector(ui, id_prefix, player, race_catalog, talent_catalog);
@@ -5696,6 +5683,13 @@ fn apply_fighter_preset(
     }
 }
 
+fn preset_name_belongs_to_other_fighter(player: &PlayerConfig, presets: &FighterPresetCatalog) -> bool {
+    presets.entries().iter().enumerate().any(|(index, preset)| {
+        preset.name.eq_ignore_ascii_case(player.name.trim())
+            && presets.id_from_index(index) != player.fighter_preset
+    })
+}
+
 /// Commit the preset list and selection only after persistence succeeds.
 fn save_fighter_preset_with(
     presets: &mut FighterPresetCatalog,
@@ -7156,7 +7150,7 @@ mod tests {
         assert_eq!((player.armor_material_tier, player.strength_pct), (5, 10));
         assert_eq!(app.sim.combatants[0].sheet.defense.armor_dr, 15);
         assert!(player.fighter_preset.is_none() && player.race_applied);
-        assert!(app.fighter_preset_names[0].is_empty());
+        assert!(preset_name_belongs_to_other_fighter(player, &app.fighter_presets));
         assert!(app.fighter_presets.get(id) == Some(&saved));
 
         app.fighter_presets = Catalog::new(Vec::new());

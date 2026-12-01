@@ -45,7 +45,6 @@ impl SimGuiApp {
                     self.running = false;
                     self.players[slot] = player;
                     self.tactical_drafts[slot] = self.players[slot].tactical_policy.clone();
-                    self.fighter_preset_names[slot] = self.players[slot].name.clone();
                     self.derived_cache = [None, None];
                     self.cloud.published[slot] = None;
                     self.show_player_editor[slot] = true;

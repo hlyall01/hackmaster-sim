@@ -64,7 +64,7 @@ fn empty_fighter_catalog_keeps_the_save_controls_available() {
         }
     }
     let output = output.unwrap();
-    for label in ["Save as", "Save preset"] {
+    for label in ["Name", "Save preset"] {
         assert!(output.shapes.iter().any(|shape| has_text(&shape.shape, label)), "Missing {label}");
     }
 }
