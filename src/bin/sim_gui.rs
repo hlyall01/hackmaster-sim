@@ -5967,7 +5967,6 @@ fn ability_percentile_editor(ui: &mut egui::Ui, label: &str, base: &mut u8, perc
             egui::DragValue::new(percentile)
                 .clamp_range(1..=100)
                 .speed(1)
-                .prefix("/")
                 .custom_formatter(|value, _| format!("{:02}", value as u8)),
         );
         ui.ctx().accesskit_node_builder(fractional.id, |node| {
