@@ -17,6 +17,8 @@ const LEGACY_ARTHUR_LEVEL10_JSON: &str = include_str!(concat!(
     "/data/sim/legacy/arthur_level10.json"
 ));
 
+const RETIRED_REMARKABLE_ARTHURS: &str = include_str!("../../data/sim/legacy/remarkable_arthurs.json");
+
 #[derive(Deserialize, Serialize)]
 struct FighterPresetsFile {
     presets: Vec<FighterPreset>,
@@ -44,9 +46,15 @@ pub fn load_fighter_presets_recovering(path: &str) -> (FighterPresetCatalog, Opt
 fn parse_fighter_presets(data: &str) -> Result<FighterPresetCatalog, String> {
     let mut parsed: FighterPresetsFile =
         serde_json::from_str(data).map_err(|err| err.to_string())?;
-    if data != EMBEDDED_FIGHTER_PRESETS_JSON
-        && parsed.presets.iter().any(|p| p.name == "Arthur Du Randt")
-    {
+    if data == EMBEDDED_FIGHTER_PRESETS_JSON {
+        return Ok(FighterPresetCatalog::new(parsed.presets));
+    }
+    if parsed.presets.iter().any(|p| p.name.starts_with("Arthur Du Randt (Remarkable")) {
+        let retired: Vec<FighterPreset> = serde_json::from_str(RETIRED_REMARKABLE_ARTHURS)
+            .expect("valid retired Remarkable Arthur presets");
+        parsed.presets.retain(|preset| !retired.contains(preset));
+    }
+    if parsed.presets.iter().any(|p| p.name == "Arthur Du Randt") {
         let legacy = [LEGACY_ARTHUR_LEVEL9_JSON, LEGACY_ARTHUR_LEVEL10_JSON].map(|json| {
             serde_json::from_str::<FighterPreset>(json).expect("valid legacy Arthur preset")
         });
@@ -73,6 +81,25 @@ pub fn save_fighter_presets(path: &str, presets: &FighterPresetCatalog) -> Resul
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn retired_arthurs_drop_out_of_old_rosters_but_custom_fighters_survive() {
+        let current = parse_fighter_presets(EMBEDDED_FIGHTER_PRESETS_JSON).unwrap();
+        let retired: Vec<FighterPreset> = serde_json::from_str(RETIRED_REMARKABLE_ARTHURS).unwrap();
+        assert_eq!(retired.len(), 6);
+        assert!(current.entries().iter().all(|p| !p.name.starts_with("Arthur Du Randt (Remarkable")));
+        let mut custom = retired[0].clone();
+        custom.level += 1;
+        let mut roster = current.entries().to_vec();
+        roster.extend(retired);
+        roster.push(custom.clone());
+
+        let saved = serde_json::to_string(&FighterPresetsFile { presets: roster }).unwrap();
+        let loaded = parse_fighter_presets(&saved).unwrap();
+        assert_eq!(loaded.len(), current.len() + 1);
+        assert!(&loaded.entries()[..current.len()] == current.entries());
+        assert!(loaded.entries().last() == Some(&custom));
+    }
 
     #[test]
     fn old_saved_arthur_is_upgraded_without_changing_other_or_custom_presets() {
