@@ -30,6 +30,8 @@ mod jobs;
 mod jobs;
 #[path = "sim_gui/combat_log.rs"]
 mod combat_log;
+#[path = "sim_gui/fighter_picker.rs"]
+mod fighter_picker;
 #[path = "sim_gui/masterwork.rs"]
 mod masterwork;
 #[path = "sim_gui/clipboard.rs"]
@@ -1950,8 +1952,7 @@ fn render_tools_tab(
     ego: &mut game_logic::EgoGenerationInput,
     fighter_presets: &FighterPresetCatalog,
 ) {
-    ui.heading("Tools");
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         ui.selectable_value(
             active_tool_tab,
             ToolTab::WoundHealing,
@@ -1967,7 +1968,6 @@ fn render_tools_tab(
     ui.separator();
     match *active_tool_tab {
         ToolTab::WoundHealing => {
-            ui.heading("Wound Calculator");
             render_wound_calculator(
                 ui,
                 wound_damage,
@@ -1978,7 +1978,6 @@ fn render_tools_tab(
             );
         }
         ToolTab::EssenceWounds => {
-            ui.heading("Essence Wound Calculator");
             render_essence_wound_calculator(ui, maximum_essence, starting_essence, essence_change);
         }
         ToolTab::EgoGeneration => render_ego_calculator(
@@ -2009,8 +2008,6 @@ fn render_ego_calculator(
     input: &mut game_logic::EgoGenerationInput,
     arthur: Option<&FighterPreset>,
 ) {
-    ui.heading("Ego Generation Calculator");
-    ui.label("Find the best daily choice to maximize Ego over the selected days.");
     ui.horizontal_wrapped(|ui| {
         ui.label("Maximum Ego");
         ui.add(
@@ -2077,7 +2074,6 @@ fn render_ego_calculator(
     } else {
         ui.label("Zero days: no generation.");
     }
-    ui.small("Both gains below include rounding and the maximum cap. The highlighted choice gives the best final total.");
     let column_widths = [40.0, 100.0, 100.0, 100.0, 115.0, 100.0];
     ui.horizontal(|ui| {
         for (label, width) in [
@@ -2465,7 +2461,6 @@ fn render_dps_test_tool(
     dps_sim_duration: Option<std::time::Duration>,
     run_dps_test: &mut bool,
 ) {
-    ui.heading("DPS Test");
     *dps_attacker_idx = (*dps_attacker_idx).min(1);
     *dps_defender_idx = (*dps_defender_idx).min(1);
     if *dps_defender_idx == *dps_attacker_idx {
@@ -2484,7 +2479,7 @@ fn render_dps_test_tool(
         if *dps_defender_idx == *dps_attacker_idx {
             *dps_defender_idx = 1usize.saturating_sub(*dps_attacker_idx);
         }
-        ui.label("Defender");
+        ui.label("Defender").on_hover_text("Defends normally, never attacks, and has unlimited HP.");
         egui::ComboBox::from_id_source("dps_defender")
             .selected_text(player_names[selected_defender_idx].as_str())
             .show_ui(ui, |ui| {
@@ -2495,7 +2490,6 @@ fn render_dps_test_tool(
             *dps_attacker_idx = 1usize.saturating_sub(*dps_defender_idx);
         }
     });
-    ui.small("Defender uses normal defense rolls, DR, shield blocks, and shield breakage, but does not attack and cannot die.");
     ui.horizontal(|ui| {
         ui.label("Iterations");
         ui.add(
@@ -2603,12 +2597,9 @@ fn render_wound_calculator(
         );
     });
     ui.horizontal(|ui| {
-        ui.checkbox(tended, "Being tended");
-        ui.checkbox(fast_healer, "Fast Healer");
+        ui.checkbox(tended, "Being tended").on_hover_text("Tended wounds heal 4 steps per day. Untended wounds heal 2.");
+        ui.checkbox(fast_healer, "Fast Healer").on_hover_text("Each point heals half a day sooner. The final point heals in one step.");
     });
-    ui.small("Being tended/resting gives 4 healing steps per day. Untended activity gives half progress: 2 steps per day.");
-    ui.small("Fast Healer reduces the time for each wound point by half a day; the final wound point heals in 1 step.");
-    ui.small("For a 9 point wound with 2 tended days left before it drops to 8, enter wound 9 and days until point healed 2.");
     ui.separator();
 
     let mut wounds = if *wound_damage == 0 {
@@ -2692,7 +2683,6 @@ fn render_essence_wound_calculator(
         "Equilibrium: {}. Disorder Wound increases by 1 for each full 50 Essence from equilibrium.",
         format_equilibrium(*maximum_essence)
     ));
-    ui.small("The resulting Current Essence is limited to the range from 0 to Maximum Essence.");
     ui.separator();
 
     ui.label(format!("Current Essence: {}", result.current_essence));
@@ -4047,40 +4037,13 @@ fn render_player_editor(
         PlayerEditorTab::Macros => macro_panel.show(ui, player, opponent, weapon_catalog,
             armor_catalog, shield_catalog, npc_presets, talent_catalog),
         PlayerEditorTab::Core => {
-            #[cfg(target_arch = "wasm32")]
-            cloud::show_core(ui, if id_prefix == "p1" { 0 } else { 1 });
+            let slot = usize::from(id_prefix != "p1");
+            let online = fighter_picker::snapshot(slot);
             ui.horizontal_wrapped(|ui| {
-                if !fighter_presets.is_empty() {
+                ui.add_enabled_ui(!online.busy, |ui| {
                     ui.label("Fighter preset");
-                    let mut selection = player
-                        .fighter_preset
-                        .map(|id| fighter_presets.index_of(id))
-                        .unwrap_or(usize::MAX);
-                    let selected_text = player
-                        .fighter_preset
-                        .and_then(|id| fighter_presets.get(id))
-                        .map(|preset| preset.name.clone())
-                        .unwrap_or_else(|| "None".to_string());
-                    let options = std::iter::once((usize::MAX, "None".to_string(), true)).chain(
-                        fighter_presets
-                            .entries()
-                            .iter()
-                            .enumerate()
-                            .map(|(idx, preset)| (idx, preset.name.clone(), true)),
-                    );
-                    searchable_select(
-                        ui,
-                        format!("{id_prefix}_fighter_preset"),
-                        selected_text,
-                        &mut selection,
-                        options,
-                    );
-                    let selection = if selection == usize::MAX {
-                        None
-                    } else {
-                        fighter_presets.id_from_index(selection)
-                    };
-                    if selection != player.fighter_preset {
+                    if let Some(selection) = fighter_picker::show(ui, slot, player.fighter_preset, fighter_presets, &online) {
+                        fighter_picker::detach(slot);
                         if let Some(id) = selection {
                             if let Some(preset) = fighter_presets.get(id) {
                                 player.fighter_preset = Some(id);
@@ -4105,46 +4068,53 @@ fn render_player_editor(
                             *tactical_draft = player.tactical_policy.clone();
                         }
                     }
-                }
+                });
+                fighter_picker::save_space(ui, slot, &online);
                 if !npc_presets.is_empty() {
-                    ui.label("NPC preset");
-                    let mut selection = player
-                        .npc_preset
-                        .map(|id| npc_presets.index_of(id))
-                        .unwrap_or(usize::MAX);
-                    let selected_text = player
-                        .npc_preset
-                        .and_then(|id| npc_presets.get(id))
-                        .map(|preset| preset.name.clone())
-                        .unwrap_or_else(|| "None".to_string());
-                    let options = std::iter::once((usize::MAX, "None".to_string(), true)).chain(
-                        npc_presets
-                            .entries()
-                            .iter()
-                            .enumerate()
-                            .map(|(idx, preset)| (idx, preset.name.clone(), true)),
-                    );
-                    searchable_select(
-                        ui,
-                        format!("{id_prefix}_npc_preset"),
-                        selected_text,
-                        &mut selection,
-                        options,
-                    );
-                    let selected_preset = npc_presets.id_from_index(selection);
-                    if selected_preset != player.npc_preset {
-                        if let Some(id) = selected_preset {
-                            if let Err(error) = game_logic::apply_npc_preset(
-                                player, id, npc_presets, weapon_catalog, armor_catalog, shield_catalog,
-                            ) {
-                                ui.colored_label(Color32::RED, error);
+                    ui.add_enabled_ui(!online.busy, |ui| {
+                        ui.label("NPC preset");
+                        let mut selection = player
+                            .npc_preset
+                            .map(|id| npc_presets.index_of(id))
+                            .unwrap_or(usize::MAX);
+                        let selected_text = player
+                            .npc_preset
+                            .and_then(|id| npc_presets.get(id))
+                            .map(|preset| preset.name.clone())
+                            .unwrap_or_else(|| "None".to_string());
+                        let options = std::iter::once((usize::MAX, "None".to_string(), true)).chain(
+                            npc_presets
+                                .entries()
+                                .iter()
+                                .enumerate()
+                                .map(|(idx, preset)| (idx, preset.name.clone(), true)),
+                        );
+                        searchable_select(
+                            ui,
+                            format!("{id_prefix}_npc_preset"),
+                            selected_text,
+                            &mut selection,
+                            options,
+                        );
+                        let selected_preset = npc_presets.id_from_index(selection);
+                        if selected_preset != player.npc_preset {
+                            if let Some(id) = selected_preset {
+                                if let Err(error) = game_logic::apply_npc_preset(
+                                    player, id, npc_presets, weapon_catalog, armor_catalog, shield_catalog,
+                                ) {
+                                    ui.colored_label(Color32::RED, error);
+                                } else {
+                                    fighter_picker::detach(slot);
+                                }
+                            } else {
+                                player.npc_preset = None;
                             }
-                        } else {
-                            player.npc_preset = None;
                         }
-                    }
+                    });
                 }
             });
+            #[cfg(target_arch = "wasm32")]
+            cloud::character_actions(ui, slot, &online);
             if let Some(preset) = player.npc_preset.and_then(|id| npc_presets.get(id)) {
                 player.name = preset.name.clone();
                 ui.label(format!(
@@ -5388,29 +5358,37 @@ fn render_player_tools_tab(
     dps_sim_duration: Option<std::time::Duration>,
     run_dps_test: &mut bool,
 ) {
-    ui.heading("Tools");
+    let tab_id = ui.make_persistent_id((id_prefix, "fighter_tool"));
+    let mut damage_rolls = ui.data(|d| d.get_temp::<bool>(tab_id)).unwrap_or(false);
+    ui.horizontal_wrapped(|ui| {
+        ui.selectable_value(&mut damage_rolls, false, "DPS Test");
+        ui.selectable_value(&mut damage_rolls, true, "Damage Rolls");
+    });
+    ui.data_mut(|d| d.insert_temp(tab_id, damage_rolls));
     ui.separator();
-    render_dps_test_tool(
-        ui,
-        player_names,
-        dps_attacker_idx,
-        dps_defender_idx,
-        dps_iterations,
-        dps_duration_seconds,
-        dps_seed,
-        dps_result,
-        dps_sim_duration,
-        run_dps_test,
-    );
-    ui.separator();
+    if !damage_rolls {
+        render_dps_test_tool(
+            ui,
+            player_names,
+            dps_attacker_idx,
+            dps_defender_idx,
+            dps_iterations,
+            dps_duration_seconds,
+            dps_seed,
+            dps_result,
+            dps_sim_duration,
+            run_dps_test,
+        );
+        return;
+    }
     ui.horizontal(|ui| {
         let iterations = parse_damage_plot_iterations(damage_plot_iterations);
         let plot_enabled = iterations.is_some();
         if ui
             .add_enabled(
                 plot_enabled,
-                egui::Button::new("Plot damage rolls (pre opponent DR)"),
-            )
+                egui::Button::new("Plot damage rolls"),
+            ).on_hover_text("Damage before opponent DR")
             .clicked()
         {
             if let Some(iterations) = iterations {

@@ -145,6 +145,30 @@ test('player creation is available with recoverable creation drafts and no admin
   f.w.close();
 });
 
+test('picker save follows the selected owner and detaching preserves their draft', async () => {
+  const f = await fixture(false);
+  await f.load();
+  f.bridge.action(0,'save-owned','other');
+  await tick();
+  assert.equal(f.writes(),0);
+  f.bridge.action(0,'save-owned','character');
+  await tick();
+  assert.equal(f.writes(),1);
+  f.bridge.publish(0,JSON.stringify({schema_version:1,player:{name:'Edited owner'}}));
+  f.bridge.action(0,'detach','');
+  assert.deepEqual(JSON.parse(f.bridge.takeLoads()),[{slot:0,detached:true}]);
+  f.bridge.publish(0,JSON.stringify({schema_version:1,player:{name:'Local fighter'}}));
+  const state = JSON.parse(f.bridge.snapshot(0));
+  assert.equal(state.loaded_id,'');
+  assert.equal(state.can_save,false);
+  assert.equal(state.dirty,false);
+  f.bridge.action(0,'save-owned','character');
+  await tick();
+  assert.equal(f.writes(),1);
+  assert.equal(f.drafts()[0].document.player.name,'Edited owner');
+  f.w.close();
+});
+
 test('Core party load is a read-only simulation copy until explicitly created as own', async () => {
   const f = await fixture(false, false);
   f.bridge.action(0, 'load', 'character'); await tick();
@@ -153,6 +177,7 @@ test('Core party load is a read-only simulation copy until explicitly created as
   f.bridge.loaded(0, ''); f.bridge.publish(0, JSON.stringify(loads[0].document));
   assert.equal(JSON.parse(f.bridge.snapshot(0)).can_save, false);
   f.bridge.action(0, 'save', ''); await tick();
+  f.bridge.action(0, 'save-owned', 'character'); await tick();
   assert.equal(f.writes(), 0);
   f.bridge.action(0, 'create', ''); await tick();
   assert.equal(f.writes(), 1);

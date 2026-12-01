@@ -36,6 +36,10 @@ impl SimGuiApp {
         for value in pending {
             let slot = value.get("slot").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
             if slot >= self.players.len() { continue; }
+            if value.get("detached").and_then(|v| v.as_bool()) == Some(true) {
+                self.cloud.published[slot] = None;
+                continue;
+            }
             let result = serde_json::from_value::<Load>(value).map_err(|e| e.to_string()).and_then(|load| {
                 if load.slot != slot { return Err("Invalid character slot".into()); }
                 load.document.restore(&self.weapon_catalog, &self.armor_catalog, &self.shield_catalog, &self.npc_presets)
@@ -67,58 +71,35 @@ impl SimGuiApp {
     }
 }
 
-#[derive(serde::Deserialize)]
-struct OnlineCharacter { id: String, name: String, is_mine: bool, can_edit: bool }
-#[derive(serde::Deserialize)]
-struct OnlineSnapshot {
-    signed_in: bool, login_expired: bool, guest: bool, busy: bool, status: String,
-    characters: Vec<OnlineCharacter>, loaded_id: String, loaded_name: String,
-    can_save: bool, can_delete: bool, dirty: bool,
+pub(super) fn snapshot(slot: usize) -> fighter_picker::Roster {
+    if !cloud_enabled() { return Default::default(); }
+    serde_json::from_str(&cloud_snapshot(slot)).unwrap_or_default()
 }
 
-pub(super) fn show_core(ui: &mut egui::Ui, slot: usize) {
+pub(super) fn action(slot: usize, action: &str, id: &str) {
+    if cloud_enabled() { cloud_action(slot, action, id); }
+}
+
+pub(super) fn character_actions(ui: &mut egui::Ui, slot: usize, state: &fighter_picker::Roster) {
     if !cloud_enabled() { return; }
-    let Ok(state) = serde_json::from_str::<OnlineSnapshot>(&cloud_snapshot(slot)) else { return; };
-    ui.group(|ui| {
-        ui.strong("Online Characters");
-        if !state.signed_in && !state.guest {
-            ui.label("Sign in or continue without logging in to use Party Members.");
-            if ui.button("Sign in / Continue as guest").clicked() { cloud_action(slot, "manage", ""); }
-            return;
-        }
-        ui.add_enabled_ui(!state.busy, |ui| {
-            for (mine, label) in [(true, "My Characters"), (false, "Party Members")] {
-                ui.add_enabled_ui(!mine || state.signed_in, |ui| { ui.horizontal(|ui| {
-                    ui.label(label);
-                    let items: Vec<_> = state.characters.iter().filter(|c| c.is_mine == mine).collect();
-                    let selected = items.iter().find(|c| c.id == state.loaded_id)
-                        .map(|c| c.name.as_str()).unwrap_or("Choose character…");
-                    egui::ComboBox::from_id_source(("online", slot, mine)).selected_text(selected)
-                        .width(210.0).show_ui(ui, |ui| {
-                            if items.is_empty() { ui.label(if mine { "No characters created or assigned yet" } else { "No party characters yet" }); }
-                            for row in items {
-                                let text = if !mine && row.can_edit { format!("{} (editable)", row.name) } else { row.name.clone() };
-                                if ui.selectable_label(row.id == state.loaded_id, text).clicked() {
-                                    cloud_action(slot, "load", &row.id);
-                                }
-                            }
-                        });
-                }); });
+    ui.horizontal_wrapped(|ui| {
+        ui.menu_button("Online", |ui| {
+            if state.login_expired || state.guest || !state.signed_in {
+                if ui.button("Sign in with Google").clicked() {
+                    action(slot, "signin", "");
+                    ui.close_menu();
+                }
             }
-            ui.horizontal_wrapped(|ui| {
-                if state.login_expired && ui.button("Sign in again").clicked() { cloud_action(slot, "reauth", ""); }
-                if state.signed_in {
-                if ui.button("Drafts / Export").clicked() { cloud_action(slot, "manage", ""); }
-                if ui.add_enabled(state.can_save, egui::Button::new("Save online")).clicked() { cloud_action(slot, "save", ""); }
-                if ui.button("Create my character").on_hover_text("Save the current fighter as a new character you own. Other signed-in players can load it for simulations.").clicked() { cloud_action(slot, "create", ""); }
-                if state.can_delete && ui.button("Delete my character").clicked() { cloud_action(slot, "delete", ""); }
-                } else if ui.button("Sign in with Google").clicked() { cloud_action(slot, "signin", ""); }
-            });
+            if state.signed_in && ui.add_enabled(!state.busy, egui::Button::new("Create my character")).clicked() {
+                action(slot, "create", "");
+                ui.close_menu();
+            }
+            if ui.button("Manage characters and drafts").clicked() {
+                action(slot, "manage", "");
+                ui.close_menu();
+            }
         });
-        if !state.loaded_name.is_empty() {
-            ui.small(format!("{} · {}{}", state.loaded_name, if state.can_save { "Editable" } else { "Simulation copy" }, if state.dirty { " · Unsaved changes" } else { "" }));
-        }
+        if state.dirty && !state.loaded_id.is_empty() && state.can_save { ui.small("Unsaved changes"); }
         ui.small(&state.status);
     });
-    ui.separator();
 }

@@ -100,7 +100,7 @@ function installCloudCharacters() {
       roster = await api('roster');
       characters = []; users = []; assignments = []; revisions = [];
       selected = roster.some(c => c.id === selected) ? selected : roster[0]?.id || '';
-      status = 'Guest mode · All characters are available for simulation. Sign in to create or save.';
+      status = 'Guest mode';
       return;
     }
     const firstLogin = !user;
@@ -120,7 +120,7 @@ function installCloudCharacters() {
     if (!deleted.some(c => c.id === deletedSelected)) deletedSelected = deleted[0]?.id || '';
     if (!users.some(p => p.id === adminPlayer)) adminPlayer = users.find(p => !p.admin)?.id || users[0]?.id || '';
     await details();
-    if (firstLogin) status = 'Signed in. Open Core → Online Characters to load or save a character.';
+    if (firstLogin) status = 'Signed in.';
   }
   async function details() {
     assignments = []; revisions = [];
@@ -429,7 +429,7 @@ function installCloudCharacters() {
   window.hackmasterCloud = {
     snapshot(slot) {
       const row = slots[slot];
-      return encode({ signed_in: !!user, login_expired: loginExpired, guest, busy, status, admin: !!user?.admin,
+      return encode({ signed_in: !!user, login_expired: loginExpired, guest, busy: busy || !!pendingLoads[slot], status, admin: !!user?.admin,
         characters: roster.map(c => ({id:c.id, name:c.name, is_owner:!!c.is_owner, is_mine:!!c.is_owner, can_edit:!!c.can_edit})),
         loaded_id: row?.id || '', loaded_name: row?.name || '',
         can_delete: !!user && !guest && !!row && roster.some(c => c.id === row.id && (c.is_owner)),
@@ -438,6 +438,20 @@ function installCloudCharacters() {
       });
     },
     action(slot, action, id) {
+      if (action === 'detach') {
+        if (busy || pendingLoads[slot]) return;
+        stash(slot, current[slot]);
+        slots[slot] = drafts[slot] = creationDrafts[slot] = baselines[slot] = null;
+        loads.push({slot, detached:true});
+        status = guest ? 'Guest mode' : user ? 'Signed in.' : '';
+        return;
+      }
+      if (action === 'save-owned') {
+        if (!user || guest || pendingLoads[slot] || slots[slot]?.id !== id ||
+            !roster.some(c => c.id === id && c.is_owner && c.can_edit)) return;
+        void task(() => save(slot));
+        return;
+      }
       if (action === 'reauth') { loginExpired = true; adminView = false; render(); dialog.showModal(); return; }
       if (action === 'signin') { void task(signIn); return; }
       if (action === 'manage') { adminView = false; render(); dialog.showModal(); return; }
@@ -480,7 +494,7 @@ function installCloudCharacters() {
         resumeRemaining.delete(slot);
         if (!resumeRemaining.size) sessionStorage.removeItem(resumeKey);
       }
-      status = row.afterSignin ? 'Signed in. Your open character was restored; retry Create my character or Save online.' : guest ? 'Party character loaded for simulation. Guest changes cannot be saved.' : row.importOnly ? 'Imported. Review the character, then create an online copy from Core.' : row.can_edit === 0 ? 'Party character loaded for simulation. Create your own copy to save changes.' : 'Character loaded. Edit it, then Save online.';
+      status = row.afterSignin ? 'Signed in. Your open character was restored; retry Create my character or Save online.' : guest ? 'Party character · simulation copy' : row.importOnly ? 'Imported. Review the character, then create an online copy from Core.' : row.can_edit === 0 ? 'Party character loaded for simulation. Create your own copy to save changes.' : 'Character loaded.';
       render();
     },
     error(message) { status = message; open.title = message; },
