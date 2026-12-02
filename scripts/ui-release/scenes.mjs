@@ -20,15 +20,18 @@ export async function captureScenes(page, shot) {
     await wait(320);
     await shot(key, title, { clip, animations: 'disabled', caret: 'hide' });
   }
-  async function selectTab(x, y, title) {
+  async function activateTab(x, y) {
     await click(x, y);
     await page.mouse.move(1438,998);
     await wait(100);
     const {data} = PNG.sync.read(await page.screenshot({clip:{x:x-4,y:y-6,width:9,height:13}}));
     for (let i=0; i<data.length; i+=4) {
-      if (data[i] === 0 && data[i+1] === 92 && data[i+2] === 128) return;
+      if (data[i] === 0 && data[i+1] === 92 && data[i+2] === 128) return true;
     }
-    throw Error('Could not select the '+title+' tab. Check its capture coordinates.');
+    return false;
+  }
+  async function selectTab(x, y, title) {
+    if (!await activateTab(x, y)) throw Error('Could not select the '+title+' tab. Check its capture coordinates.');
   }
   await page.goto('https://sim-gui.com/');
   await page.waitForFunction(() => document.querySelector('#loading')?.hidden &&
@@ -47,13 +50,30 @@ export async function captureScenes(page, shot) {
     await page.waitForFunction(id => JSON.parse(window.hackmasterCloud.snapshot(0)).loaded_id === id, id);
     await capture(id, title, editor);
   }
-  for (const [title, x] of [['Gear',65], ['Combat maneuvers',148], ['Macros',238],
-      ['Tactics',292], ['Stats',344], ['Talents',395], ['Spells',445], ['Derived',503], ['DPS Test',551]]) {
-    await selectTab(editor.x+x,editor.y+49,title);
+  // The previous release had Macros and Tactics in the main row. Probe its Tools
+  // button so rollbacks and comparisons across the layout change use the right row.
+  const legacy = await activateTab(editor.x+551,editor.y+49);
+  const primary = (x,title) => selectTab(editor.x+x,editor.y+49,title);
+  const secondary = (x,title) => selectTab(editor.x+x,editor.y+79,title);
+  for (const [title, x] of [['Gear',65], ['Combat maneuvers',148], ['Stats',legacy?344:237],
+      ['Talents',legacy?395:288], ['Spells',legacy?445:338], ['Derived',legacy?503:393]]) {
+    await primary(x,title);
     await capture(title.toLowerCase().replaceAll(' ', '-'), title, editor);
+    if (title === 'Stats') {
+      await page.mouse.move(editor.x+225,editor.y+350);
+      await page.mouse.wheel(0,4000);
+      await wait(400);
+      await capture('stats-modifiers','Stats · masteries and roll modifiers',editor);
+    }
   }
-  await selectTab(editor.x + 110, editor.y + 79, 'Damage Rolls');
-  await capture('damage', 'Damage Rolls', editor);
+  if (!legacy) await primary(445,'Tools');
+  for (const [title, nestedX, oldX] of [['Macros',32,238], ['Tactics',87,292], ['DPS Test',145,551]]) {
+    if (legacy) await primary(oldX,title);
+    else await secondary(nestedX,title);
+    await capture(title.toLowerCase().replaceAll(' ','-'),title,editor);
+  }
+  await secondary(legacy?110:215,'Damage Plot');
+  await capture('damage','Damage Plot',editor);
   await selectTab(120,11,'Detailed stats');
   await capture('detailed-stats', 'Detailed stats', {x: 0, y: 0, width: 1440, height: 960});
   await selectTab(188,11,'Tools');

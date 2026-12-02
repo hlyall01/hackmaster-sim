@@ -148,7 +148,8 @@ fn wren_power_attack_refreshes_damage_after_a_previous_attack() {
 fn all_gui_sections_render_and_tessellate() {
     let mut app = SimGuiApp::new();
     let ctx = egui::Context::default();
-    for view in 0..7 + PLAYER_EDITOR_TABS.len() {
+    let tool_start = 7 + PLAYER_EDITOR_TABS.len();
+    for view in 0..tool_start + FighterTool::ALL.len() {
         app.show_player_editor = [false, false];
         if view < 4 {
             app.active_tab = [MainTab::Simulator, MainTab::DetailedStats, MainTab::Tools, MainTab::FeatureRequests][view];
@@ -162,7 +163,12 @@ fn all_gui_sections_render_and_tessellate() {
         } else {
             app.active_tab = MainTab::Simulator;
             app.show_player_editor = [true, false];
-            app.player_editor_tabs[0] = PLAYER_EDITOR_TABS[view - 7];
+            if view < tool_start {
+                app.player_editor_tabs[0] = PLAYER_EDITOR_TABS[view - 7];
+            } else {
+                app.player_editor_tabs[0] = PlayerEditorTab::Tools;
+                app.fighter_tools[0] = FighterTool::ALL[view - tool_start];
+            }
         }
         let mut output = None;
         for _ in 0..3 {
@@ -251,7 +257,8 @@ fn macro_tab_mouse_buttons_and_clipboard_work_without_editing_character() {
     let mut app = SimGuiApp::new();
     let original = app.players.clone();
     app.show_player_editor = [true, false];
-    app.player_editor_tabs[0] = PlayerEditorTab::Macros;
+    app.player_editor_tabs[0] = PlayerEditorTab::Tools;
+    app.fighter_tools[0] = FighterTool::Macros;
     let ctx = egui::Context::default();
     let draw = |app: &mut SimGuiApp, events| {
         ctx.run(

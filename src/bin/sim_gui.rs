@@ -103,11 +103,9 @@ impl ToolTab {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum PlayerEditorTab {
-    Macros,
     Core,
     Gear,
     CombatManeuvers,
-    Tactics,
     Stats,
     Talents,
     Magic,
@@ -118,11 +116,9 @@ enum PlayerEditorTab {
 impl PlayerEditorTab {
     fn label(self) -> &'static str {
         match self {
-            PlayerEditorTab::Macros => "Macros",
             PlayerEditorTab::Core => "Core",
             PlayerEditorTab::Gear => "Gear",
             PlayerEditorTab::CombatManeuvers => "Combat Maneuvers",
-            PlayerEditorTab::Tactics => "Tactics",
             PlayerEditorTab::Stats => "Stats",
             PlayerEditorTab::Talents => "Talents",
             PlayerEditorTab::Magic => "Spells",
@@ -132,18 +128,32 @@ impl PlayerEditorTab {
     }
 }
 
-const PLAYER_EDITOR_TABS: [PlayerEditorTab; 10] = [
+const PLAYER_EDITOR_TABS: [PlayerEditorTab; 8] = [
     PlayerEditorTab::Core,
     PlayerEditorTab::Gear,
     PlayerEditorTab::CombatManeuvers,
-    PlayerEditorTab::Macros,
-    PlayerEditorTab::Tactics,
     PlayerEditorTab::Stats,
     PlayerEditorTab::Talents,
     PlayerEditorTab::Magic,
     PlayerEditorTab::Derived,
     PlayerEditorTab::Tools,
 ];
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum FighterTool { Macros, Tactics, DpsTest, DamagePlot }
+
+impl FighterTool {
+    const ALL: [Self; 4] = [Self::Macros, Self::Tactics, Self::DpsTest, Self::DamagePlot];
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::Macros => "Macros",
+            Self::Tactics => "Tactics",
+            Self::DpsTest => "DPS Test",
+            Self::DamagePlot => "Damage Plot",
+        }
+    }
+}
 
 const FIGHTER_PRESETS_PATH: &str = "data/sim/fighter_presets.json";
 const TACTICAL_PRESETS_PATH: &str = "data/sim/tactical_presets.json";
@@ -203,6 +213,7 @@ struct SimGuiApp {
     time_scale: f32,
     show_player_editor: [bool; 2],
     player_editor_tabs: [PlayerEditorTab; 2],
+    fighter_tools: [FighterTool; 2],
     talent_category_tabs: [String; 2],
     last_screen_size: egui::Vec2,
     bulk_runs: u32,
@@ -369,6 +380,7 @@ impl SimGuiApp {
             time_scale: 1.0,
             show_player_editor: [false, false],
             player_editor_tabs: [PlayerEditorTab::Core, PlayerEditorTab::Core],
+            fighter_tools: [FighterTool::DpsTest; 2],
             talent_category_tabs: [TALENT_TAB_ALL.to_string(), TALENT_TAB_ALL.to_string()],
             last_screen_size: egui::vec2(0.0, 0.0),
             bulk_runs: 1000,
@@ -1750,7 +1762,7 @@ impl SimGuiApp {
                 .open(&mut open)
                 .default_size(match self.player_editor_tabs[idx] {
                     PlayerEditorTab::Core => egui::vec2(600.0, 550.0),
-                    PlayerEditorTab::Macros => egui::vec2(960.0, 900.0),
+                    PlayerEditorTab::Tools if self.fighter_tools[idx] == FighterTool::Macros => egui::vec2(960.0, 900.0),
                     _ => egui::vec2(560.0, 740.0),
                 })
                 .resizable(true)
@@ -1787,6 +1799,7 @@ impl SimGuiApp {
                         &mut self.fighter_presets,
                         &mut self.job_message,
                         &mut self.player_editor_tabs[idx],
+                        &mut self.fighter_tools[idx],
                         &mut self.talent_category_tabs[idx],
                         damage_plot_iterations,
                         damage_roll_plot,
@@ -3609,12 +3622,6 @@ fn render_tactics_editor(
         .map(|weapon| weapon.jab_speed.is_some())
         .unwrap_or(false);
 
-    ui.heading("Tactical Directives");
-    ui.label("Rules are checked in order. The first legal match in each channel wins.");
-    ui.small("Attack speed is measured in seconds: lower values are faster.");
-    ui.small(
-        "Enemy time to reach uses current distance, enemy melee reach, and current movement speed.",
-    );
     if locked {
         ui.colored_label(
             Color32::YELLOW,
@@ -3628,6 +3635,7 @@ fn render_tactics_editor(
     ui.add_enabled_ui(!locked, |ui| {
         let enabled_changed = ui
             .checkbox(&mut draft.enabled, "Enable Tactical Directives")
+            .on_hover_text("Rules are checked in order. The first legal match in each channel wins.")
             .changed();
         if enabled_changed {
             match apply_tactical_enabled_toggle(&mut player.tactical_policy, draft) {
@@ -3647,14 +3655,6 @@ fn render_tactics_editor(
                 }
             }
         }
-        ui.small(format!(
-            "Live combat state: {}",
-            if player.tactical_policy.enabled {
-                "enabled"
-            } else {
-                "disabled"
-            }
-        ));
         ui.separator();
         ui.horizontal_wrapped(|ui| {
             ui.label("Preset");
@@ -3930,7 +3930,6 @@ fn render_tactics_editor(
                 vec![TacticalCondition::Always],
             ));
         }
-        ui.separator();
         match apply_tactical_ui_policy(&mut player.tactical_policy, draft) {
             Ok(true) => {
                 *message = Some(if draft.enabled {
@@ -3945,7 +3944,6 @@ fn render_tactics_editor(
                 *message = Some(errors.join(" "));
             }
         }
-        ui.small("Changes are applied immediately. Presets are only needed to reuse a setup.");
     });
 }
 
@@ -3976,6 +3974,7 @@ fn render_player_editor(
     fighter_presets: &mut FighterPresetCatalog,
     preset_message: &mut Option<String>,
     active_tab: &mut PlayerEditorTab,
+    fighter_tool: &mut FighterTool,
     talent_category_tab: &mut String,
     damage_plot_iterations: &mut String,
     damage_roll_plot: &mut Option<DamageRollPlotData>,
@@ -4021,12 +4020,20 @@ fn render_player_editor(
     }
 
     render_player_editor_tabs(ui, id_prefix, active_tab);
+    let section = if *active_tab == PlayerEditorTab::Tools {
+        ui.horizontal_wrapped(|ui| {
+            for tool in FighterTool::ALL {
+                ui.selectable_value(fighter_tool, tool, tool.label());
+            }
+        });
+        ui.separator();
+        fighter_tool.label()
+    } else {
+        active_tab.label()
+    };
 
     egui::ScrollArea::vertical()
-        .id_source(format!(
-            "{id_prefix}_{}_editor_tab_body",
-            active_tab.label()
-        ))
+        .id_source(format!("{id_prefix}_{section}_editor_tab_body"))
         .auto_shrink([false, false])
         .scroll_bar_visibility(if *active_tab == PlayerEditorTab::Core {
             egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded
@@ -4034,8 +4041,6 @@ fn render_player_editor(
             egui::scroll_area::ScrollBarVisibility::AlwaysVisible
         })
         .show(ui, |ui| match *active_tab {
-        PlayerEditorTab::Macros => macro_panel.show(ui, player, opponent, weapon_catalog,
-            armor_catalog, shield_catalog, npc_presets, talent_catalog),
         PlayerEditorTab::Core => {
             let slot = usize::from(id_prefix != "p1");
             let online = fighter_picker::snapshot(slot);
@@ -4762,27 +4767,6 @@ fn render_player_editor(
                 }
             }
         }
-        PlayerEditorTab::Tactics => {
-            render_tactics_editor(
-                ui,
-                id_prefix,
-                player,
-                weapon_catalog,
-                armor_catalog,
-                shield_catalog,
-                talent_catalog,
-                tactical_draft,
-                tactical_presets,
-                tactical_preset_index,
-                tactical_preset_name,
-                tactical_message,
-                tactical_pending_load,
-                tactical_confirm_overwrite,
-                tactical_confirm_delete,
-                tactics_locked,
-                tactics_applied,
-            );
-        }
         PlayerEditorTab::Stats => {
             let npc_active = player.npc_preset.is_some();
             if npc_active {
@@ -4826,6 +4810,23 @@ fn render_player_editor(
                 ui.checkbox(&mut player.nearhuman_biped, "Nearhuman biped")
                     .on_hover_text("Eligible target for Assassination, regardless of size.");
                 render_racial_talent_settings(ui, player);
+                ui.separator();
+                ui.label("Abilities");
+                for (label, base, fractional) in [
+                    ("STR", &mut player.strength_base, &mut player.strength_pct),
+                    ("DEX", &mut player.dex_base, &mut player.dex_pct),
+                    ("INT", &mut player.intelligence, &mut player.intelligence_pct),
+                    ("WIS", &mut player.wisdom, &mut player.wisdom_pct),
+                    ("CON", &mut player.constitution, &mut player.constitution_pct),
+                    ("LKS", &mut player.looks, &mut player.looks_pct),
+                    ("CHA", &mut player.charisma, &mut player.charisma_pct),
+                ] {
+                    ability_percentile_editor(ui, label, base, fractional);
+                }
+
+                ui.separator();
+                render_weapon_masteries(ui, id_prefix, player);
+                ui.separator();
                 ui.label("Misc roll modifiers");
                 let mut misc_row = |label: &str, value: &mut i32| {
                     ui.horizontal(|ui| {
@@ -4845,22 +4846,6 @@ fn render_player_editor(
                     "Initiative die steps",
                     &mut player.misc_modifiers.initiative_die_bonus,
                 );
-                ui.separator();
-                ui.label("Abilities");
-                for (label, base, fractional) in [
-                    ("STR", &mut player.strength_base, &mut player.strength_pct),
-                    ("DEX", &mut player.dex_base, &mut player.dex_pct),
-                    ("INT", &mut player.intelligence, &mut player.intelligence_pct),
-                    ("WIS", &mut player.wisdom, &mut player.wisdom_pct),
-                    ("CON", &mut player.constitution, &mut player.constitution_pct),
-                    ("LKS", &mut player.looks, &mut player.looks_pct),
-                    ("CHA", &mut player.charisma, &mut player.charisma_pct),
-                ] {
-                    ability_percentile_editor(ui, label, base, fractional);
-                }
-
-                ui.separator();
-                render_weapon_masteries(ui, id_prefix, player);
             });
         }
         PlayerEditorTab::Talents => {
@@ -5232,24 +5217,25 @@ fn render_player_editor(
                 );
             }
         }
-        PlayerEditorTab::Tools => {
-            render_player_tools_tab(
-                ui,
-                id_prefix,
-                damage_plot_iterations,
-                damage_roll_plot,
-                plot_request,
-                player_names,
-                dps_attacker_idx,
-                dps_defender_idx,
-                dps_iterations,
-                dps_duration_seconds,
-                dps_seed,
-                dps_result,
-                dps_sim_duration,
-                run_dps_test,
-            );
-        }
+        PlayerEditorTab::Tools => match *fighter_tool {
+            FighterTool::Macros => macro_panel.show(
+                ui, player, opponent, weapon_catalog, armor_catalog, shield_catalog,
+                npc_presets, talent_catalog,
+            ),
+            FighterTool::Tactics => render_tactics_editor(
+                ui, id_prefix, player, weapon_catalog, armor_catalog, shield_catalog,
+                talent_catalog, tactical_draft, tactical_presets, tactical_preset_index,
+                tactical_preset_name, tactical_message, tactical_pending_load,
+                tactical_confirm_overwrite, tactical_confirm_delete, tactics_locked, tactics_applied,
+            ),
+            FighterTool::DpsTest => render_dps_test_tool(
+                ui, player_names, dps_attacker_idx, dps_defender_idx, dps_iterations,
+                dps_duration_seconds, dps_seed, dps_result, dps_sim_duration, run_dps_test,
+            ),
+            FighterTool::DamagePlot => render_damage_plot_tool(
+                ui, id_prefix, damage_plot_iterations, damage_roll_plot, plot_request,
+            ),
+        },
     });
 }
 
@@ -5334,45 +5320,13 @@ fn render_magic_editor_with_catalog(
     });
 }
 
-fn render_player_tools_tab(
+fn render_damage_plot_tool(
     ui: &mut egui::Ui,
     id_prefix: &str,
     damage_plot_iterations: &mut String,
     damage_roll_plot: &mut Option<DamageRollPlotData>,
     plot_request: &mut Option<usize>,
-    player_names: &[String; 2],
-    dps_attacker_idx: &mut usize,
-    dps_defender_idx: &mut usize,
-    dps_iterations: &mut u32,
-    dps_duration_seconds: &mut u32,
-    dps_seed: &mut u64,
-    dps_result: &Option<DpsTestResult>,
-    dps_sim_duration: Option<std::time::Duration>,
-    run_dps_test: &mut bool,
 ) {
-    let tab_id = ui.make_persistent_id((id_prefix, "fighter_tool"));
-    let mut damage_rolls = ui.data(|d| d.get_temp::<bool>(tab_id)).unwrap_or(false);
-    ui.horizontal_wrapped(|ui| {
-        ui.selectable_value(&mut damage_rolls, false, "DPS Test");
-        ui.selectable_value(&mut damage_rolls, true, "Damage Rolls");
-    });
-    ui.data_mut(|d| d.insert_temp(tab_id, damage_rolls));
-    ui.separator();
-    if !damage_rolls {
-        render_dps_test_tool(
-            ui,
-            player_names,
-            dps_attacker_idx,
-            dps_defender_idx,
-            dps_iterations,
-            dps_duration_seconds,
-            dps_seed,
-            dps_result,
-            dps_sim_duration,
-            run_dps_test,
-        );
-        return;
-    }
     ui.horizontal(|ui| {
         let iterations = parse_damage_plot_iterations(damage_plot_iterations);
         let plot_enabled = iterations.is_some();
