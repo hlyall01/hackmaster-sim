@@ -20,7 +20,7 @@ and form script URLs to invalidate copies already cached under the old policy.
 
 ## UI changes for each publish
 
-Open **UI changes** beside the account controls or [view the latest comparison](https://sim-gui.com/changes/).
+Open [the latest UI comparison](https://sim-gui.com/changes/) directly.
 Each production run also links its own deployment's report in the **deploy** job summary. That link stays
 on the selected release when a newer one goes live. **Previous publish** opens the preceding deployment's
 report when one exists.
