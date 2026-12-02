@@ -18,6 +18,25 @@ Production assets use `max-age=0, must-revalidate` because their filenames are
 stable across deployments. The feature-domain migration also versions the main
 and form script URLs to invalidate copies already cached under the old policy.
 
+## UI changes for each publish
+
+Open **UI changes** beside the account controls or [view the latest comparison](https://sim-gui.com/changes/).
+Each production run also links its own deployment's report in the **deploy** job summary. That link stays
+on the selected release when a newer one goes live. **Previous publish** opens the preceding deployment's
+report when one exists.
+
+The publish job opens the live and incoming builds in the same Chrome session using separate, clean
+browser contexts, a fixed viewport, and sample characters. It compares screenshots, crops around changed
+pixels, and writes the report into the Pages upload. Releases with identical captured views say so.
+Capture or navigation failures stop the publish and can be retried from Actions.
+
+When changing UI, include the affected interaction in `scripts/ui-release/scenes.mjs` if an existing
+scene doesn't show it. For local comparison, install the locked dependencies with
+`npm ci --prefix scripts/ui-release` and run
+`node scripts/ui-release/publish.mjs <previous-site> <candidate-site> target/ui-changes`
+with Chrome installed. Use a directory or the live HTTPS origin for the previous site. Serve the output
+directory over HTTP to review it.
+
 ## Bulk calculations
 
 Bulk calculations use a fixed budget of 24 workers in the browser and native GUI.

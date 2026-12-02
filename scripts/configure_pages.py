@@ -32,6 +32,10 @@ if existing is None:
     existing = api('', 'POST', {'name': project, 'production_branch': 'main'})
 if existing['production_branch'] != 'main':
     raise SystemExit('Pages production branch must be main')
+previous_url = (existing.get('canonical_deployment') or {}).get('url', '')
+if os.environ.get('GITHUB_OUTPUT') and re.fullmatch(r'https://[a-z0-9]+\.' + re.escape(project) + r'\.pages\.dev/?', previous_url):
+    with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
+        print('previous_url=' + previous_url.rstrip('/') + '/', file=output)
 if project == 'hackmaster-sim':
     # Preserve the old token's bytes solely as an HMAC key for existing tickets.
     # GitHub authentication now uses the app; token expiry does not affect HMAC.

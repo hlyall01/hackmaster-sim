@@ -8,6 +8,10 @@
 - Run `cargo test --lib --bin sim_gui` and `cargo check --all-targets` for shared-code changes. The GUI smoke tests render all tabs without a native window.
 - Validate Windows packaging with `cargo build --release --bin sim_gui --target x86_64-pc-windows-gnu` when changing builds or assets.
 - Store visual verification outputs in `screenshots/`.
+- For every production UI publish, include a before-and-after view of each changed interaction. Extend
+  `scripts/ui-release/scenes.mjs` for changes outside the existing captures. In the publish reply, share
+  that deployment's slider from the Actions job summary. When inline comparisons are supported, show
+  the published screenshot pairs as a draggable comparison in the reply.
 - Do not run `sudo` commands; ask the user to perform privileged steps.
 
 ## Analysis and Working Tree Hygiene

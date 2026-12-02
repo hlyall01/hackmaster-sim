@@ -49,6 +49,13 @@ function installCloudCharacters() {
   const pendingLoads = [null, null];
   const bar = document.createElement('div');
   Object.assign(bar.style, { position: 'fixed', right: '8px', bottom: '8px', zIndex: 100, padding: '4px', background: '#222', color: 'white' });
+  if (cloudEnvironment === 'production') {
+    const changes = document.createElement('a');
+    changes.href = '/changes/';
+    changes.textContent = 'UI changes';
+    changes.style.marginRight = '8px';
+    bar.append(changes);
+  }
   const open = document.createElement('button');
   open.textContent = `${testPrefix}Cloud characters`;
   bar.append(open);

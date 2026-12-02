@@ -55,6 +55,7 @@ jobs:
         with:
           node-version: '22'
       - name: Configure production backend
+        id: configure
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
@@ -72,6 +73,12 @@ jobs:
           # Asset filenames are stable across builds: revalidate instead of serving
           # a cached loader/form from a previous deployment for four hours.
           printf '/*\n  Cache-Control: public, max-age=0, must-revalidate\n' > site/_headers
+      - name: Compare UI with the live release
+        env:
+          PREVIOUS_SITE: ${{ steps.configure.outputs.previous_url || 'https://sim-gui.com/' }}
+        run: |
+          npm ci --prefix scripts/ui-release --ignore-scripts --no-audit --no-fund
+          node scripts/ui-release/publish.mjs "$PREVIOUS_SITE" site site/changes
       - name: Publish main
         id: deploy
         uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4
@@ -83,4 +90,6 @@ jobs:
       - name: Report deployment
         env:
           DEPLOYMENT_URL: ${{ steps.deploy.outputs.deployment-url }}
-        run: printf 'Production deployed to https://sim-gui.com/ (%s)\n' "$DEPLOYMENT_URL" >> "$GITHUB_STEP_SUMMARY"
+        run: |
+          printf 'Production deployed to https://sim-gui.com/ (%s)\n\n' "$DEPLOYMENT_URL" >> "$GITHUB_STEP_SUMMARY"
+          printf '[Before and after for this publish](%s/changes/) · [Latest UI changes](https://sim-gui.com/changes/)\n' "${DEPLOYMENT_URL%/}" >> "$GITHUB_STEP_SUMMARY"

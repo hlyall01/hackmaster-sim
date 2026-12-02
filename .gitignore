@@ -15,6 +15,7 @@
 
 # Character service tooling and local credentials/state.
 /cloud/node_modules
+/scripts/ui-release/node_modules/
 /cloud/.wrangler/
 /cloud/.dev.vars*
 /cloud/.env*
