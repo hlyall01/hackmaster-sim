@@ -4195,67 +4195,70 @@ fn render_player_editor(
                 ui.add(egui::Slider::new(&mut player.move_speed, 0.0..=40.0).step_by(5.0));
             });
             ui.add_enabled_ui(!npc_active, |ui| {
-                ui.horizontal(|ui| {
-                    tier_combo(
-                        ui,
-                        format!("{id_prefix}_attack_tier"),
-                        "Attack Tier",
-                        &mut player.progression.attack,
-                        &[
-                            ProgressionTier::I,
-                            ProgressionTier::II,
-                            ProgressionTier::III,
-                            ProgressionTier::IV,
-                            ProgressionTier::V,
-                            ProgressionTier::VI,
-                        ],
-                    );
-                });
-                ui.horizontal(|ui| {
-                    tier_combo(
-                        ui,
-                        format!("{id_prefix}_speed_tier"),
-                        "Speed Tier",
-                        &mut player.progression.speed,
-                        &[
-                            ProgressionTier::I,
-                            ProgressionTier::II,
-                            ProgressionTier::III,
-                            ProgressionTier::IV,
-                            ProgressionTier::V,
-                            ProgressionTier::VI,
-                        ],
-                    );
-                });
-                ui.horizontal(|ui| {
-                    tier_combo(
-                        ui,
-                        format!("{id_prefix}_initiative_tier"),
-                        "Initiative Tier",
-                        &mut player.progression.initiative,
-                        &[
-                            ProgressionTier::I,
-                            ProgressionTier::II,
-                            ProgressionTier::III,
-                            ProgressionTier::IV,
-                            ProgressionTier::V,
-                        ],
-                    );
-                });
-                ui.horizontal(|ui| {
-                    tier_combo(
-                        ui,
-                        format!("{id_prefix}_health_tier"),
-                        "Health Tier",
-                        &mut player.progression.health,
-                        &[
-                            ProgressionTier::I,
-                            ProgressionTier::II,
-                            ProgressionTier::III,
-                            ProgressionTier::IV,
-                            ProgressionTier::V,
-                        ],
-                    );
+                ui.columns(2, |columns| {
+                    columns[0].horizontal(|ui| {
+                        tier_combo(
+                            ui,
+                            format!("{id_prefix}_attack_tier"),
+                            "Attack Tier",
+                            &mut player.progression.attack,
+                            &[
+                                ProgressionTier::I,
+                                ProgressionTier::II,
+                                ProgressionTier::III,
+                                ProgressionTier::IV,
+                                ProgressionTier::V,
+                                ProgressionTier::VI,
+                            ],
+                        );
+                    });
+                    columns[0].horizontal(|ui| {
+                        tier_combo(
+                            ui,
+                            format!("{id_prefix}_speed_tier"),
+                            "Speed Tier",
+                            &mut player.progression.speed,
+                            &[
+                                ProgressionTier::I,
+                                ProgressionTier::II,
+                                ProgressionTier::III,
+                                ProgressionTier::IV,
+                                ProgressionTier::V,
+                                ProgressionTier::VI,
+                            ],
+                        );
+                    });
+                    columns[0].horizontal(|ui| {
+                        tier_combo(
+                            ui,
+                            format!("{id_prefix}_initiative_tier"),
+                            "Initiative Tier",
+                            &mut player.progression.initiative,
+                            &[
+                                ProgressionTier::I,
+                                ProgressionTier::II,
+                                ProgressionTier::III,
+                                ProgressionTier::IV,
+                                ProgressionTier::V,
+                            ],
+                        );
+                    });
+                    columns[0].horizontal(|ui| {
+                        tier_combo(
+                            ui,
+                            format!("{id_prefix}_health_tier"),
+                            "Health Tier",
+                            &mut player.progression.health,
+                            &[
+                                ProgressionTier::I,
+                                ProgressionTier::II,
+                                ProgressionTier::III,
+                                ProgressionTier::IV,
+                                ProgressionTier::V,
+                            ],
+                        );
+                    });
+                    render_weapon_masteries(&mut columns[1], id_prefix, player);
                 });
             });
         }
@@ -4824,8 +4827,6 @@ fn render_player_editor(
                     ability_percentile_editor(ui, label, base, fractional);
                 }
 
-                ui.separator();
-                render_weapon_masteries(ui, id_prefix, player);
                 ui.separator();
                 ui.label("Misc roll modifiers");
                 let mut misc_row = |label: &str, value: &mut i32| {
