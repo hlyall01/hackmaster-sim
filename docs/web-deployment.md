@@ -1,9 +1,14 @@
 # Deploy the simulator and feature requests
 
-Production is https://sim-gui.com/. Every push/merge into `main` runs native tests,
-checks the Rust targets, and builds the standard and SIMD WASM packages. These
-three jobs run in parallel. Once all three pass, the workflow publishes both packages to the
-`hackmaster-sim` Cloudflare Pages project. Pull requests do not publish production.
+Push completed simulator changes to `main` to publish **https://stg.sim-gui.com/**.
+Promote a tested revision by advancing `prod` to that commit. Only `prod` publishes
+**https://sim-gui.com/**. Both branches run native checks and build the standard and
+SIMD WASM packages before deploying.
+
+Staging uses the separate `hackmaster-sim-staging` Pages project with a proxied
+`stg` CNAME to `hackmaster-sim-staging.pages.dev`. It serves the simulator with
+browser-local presets. Production uses `hackmaster-sim` with its character and
+feature-request services. Pull requests continue to use isolated previews.
 
 Feature requests live at https://feature.sim-gui.com/. Both custom domains attach
 to the same production Pages project; `feature.sim-gui.com` has a proxied CNAME to
@@ -93,7 +98,7 @@ Repository variables:
 | `ISSUES_APP_INSTALLATION_ID` | `165145679` |
 | `FEATURE_AGENT_MODEL` | Optional Codex model override; empty uses the action default |
 
-`CLOUDFLARE_DEPLOY_BRANCH` is obsolete: production is always `main`.
+`CLOUDFLARE_DEPLOY_BRANCH` is obsolete: production is always `prod`.
 GitHub Actions must be allowed to create pull requests in repository settings.
 The `site-request` label must exist before accepting submissions.
 
@@ -113,7 +118,7 @@ revoking the PAT does not invalidate its use as an HMAC key. Keeping these bytes
 preserves existing tickets, revisions, activity history and abuse-control hashes.
 Both historical `hlyall01` and app authors still require valid signatures.
 Rotate the app private key independently: generate a replacement in GitHub App
-settings, convert it to PKCS#8 PEM, update `ISSUES_APP_PRIVATE_KEY`, deploy main,
+settings, convert it to PKCS#8 PEM, update `ISSUES_APP_PRIVATE_KEY`, deploy `prod`,
 verify a ticket, and then remove the old app key. Never commit private keys.
 
 ## Feature request flow
@@ -229,7 +234,7 @@ The job rejects loopback-only resolver configuration and checks GitHub DNS again
 after coding. This does not change the agent's sandbox network permissions or
 introduce a third-party DNS provider. It applies only to the disposable coding VM.
 
-- Workflows: `web.yml` (main/PRs), `feature-request.yml` (signed issues and revisions),
+- Workflows: `web.yml` (main/prod/PRs), `feature-request.yml` (signed issues and revisions),
   `build-web.yml` and `deploy-preview.yml` (shared jobs).
 - Agent jobs have a 25-minute timeout; jobs are serialized per issue, not globally,
   so submitting another request does not cancel someone else's pending run.
@@ -239,7 +244,7 @@ introduce a third-party DNS provider. It applies only to the disposable coding V
   Run workflow → issue number** to retry the original signed request.
   For a failed revision, also supply its signed comment ID in **revision**.
   Completed revisions are not replayed; submit fresh feedback on the ticket instead.
-- Set `FEATURE_REQUESTS_ENABLED=false` and deploy main to disable new submissions;
+- Set `FEATURE_REQUESTS_ENABLED=false` and deploy `prod` to disable new submissions;
   the repository variable also stops new agent starts immediately.
 - Reaching the API cap/balance limit produces a failed run with an issue status;
   raise the cap/add credit only if you want more runs, then retry deliberately.

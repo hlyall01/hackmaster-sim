@@ -27,11 +27,20 @@ def api(path, method='GET', body=None):
         raise SystemExit('Cloudflare operation failed')
     return result['result']
 
+branch = 'prod' if project == 'hackmaster-sim' else 'main'
 existing = api('/' + project)
 if existing is None:
-    existing = api('', 'POST', {'name': project, 'production_branch': 'main'})
-if existing['production_branch'] != 'main':
-    raise SystemExit('Pages production branch must be main')
+    existing = api('', 'POST', {'name': project, 'production_branch': branch})
+if existing['production_branch'] != branch:
+    if project == 'hackmaster-sim' and existing['production_branch'] == 'main' and os.environ.get('GITHUB_REF_NAME') == 'prod':
+        existing = api('/' + project, 'PATCH', {'production_branch': branch})
+    if existing['production_branch'] != branch:
+        raise SystemExit(f'Unexpected production branch for {project}')
+if project == 'hackmaster-sim-staging':
+    domain = 'stg.sim-gui.com'
+    domains = '/' + project + '/domains'
+    if not any(entry['name'] == domain for entry in api(domains)):
+        api(domains, 'POST', {'name': domain})
 previous_url = (existing.get('canonical_deployment') or {}).get('url', '')
 if os.environ.get('GITHUB_OUTPUT') and re.fullmatch(r'https://[a-z0-9]+\.' + re.escape(project) + r'\.pages\.dev/?', previous_url):
     with open(os.environ['GITHUB_OUTPUT'], 'a') as output:

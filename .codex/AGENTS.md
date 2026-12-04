@@ -1,5 +1,8 @@
 # Agent Instructions
 
+## Publishing
+- Publish completed simulator changes to `main` for https://stg.sim-gui.com/. Promote to `prod` for https://sim-gui.com/ when the user requests a production release.
+
 ## Simulator scope
 - This project ships only `sim_gui`. Preserve all simulator, character-editor, plotting, preset, tactical, spell, and calculator functionality.
 - Keep `sim_gui.rs` for GUI work and calculation/domain logic in `game_logic` or the pure `core` modules.
