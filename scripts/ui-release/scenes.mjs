@@ -39,6 +39,12 @@ export async function captureScenes(page, shot) {
   await capture('simulator', 'Simulator');
   await click(193, 69);
   await capture('core', 'Core', editor);
+  await selectTab(editor.x+393, editor.y+49, 'Derived');
+  await page.mouse.move(editor.x+184, editor.y+279);
+  await wait(750);
+  await capture('damage-modifiers', 'Damage bonus · contributing modifiers',
+    {x:editor.x+135,y:editor.y+255,width:480,height:315}, true);
+  await selectTab(editor.x+24, editor.y+49, 'Core');
   await click(editor.x + 170, editor.y + 79);
   await capture('presets', 'Fighter presets', editor);
   await page.keyboard.press('Escape');
@@ -106,6 +112,13 @@ export async function captureScenes(page, shot) {
   await capture('npc-quality','NPC · Heroic quality',editor,npc);
   if (npc) await click(265,423);
   await capture('npc-growth','NPC · separate ability progression',editor);
+  const abilityMenus = {x: editor.x, y: editor.y+337, width: 325, height: 160};
+  if (npc) await click(editor.x+195, editor.y+360);
+  await capture('npc-starting-archetypes', 'NPC · starting ability archetypes', abilityMenus);
+  await page.keyboard.press('Escape');
+  if (npc) await click(editor.x+219, editor.y+409);
+  await capture('npc-growth-archetypes', 'NPC · level gain archetypes', abilityMenus);
+  await page.keyboard.press('Escape');
   if (npc) await click(403,603);
   await capture('npc-advancement','NPC · AP archetypes',editor);
   await page.keyboard.press('Escape');

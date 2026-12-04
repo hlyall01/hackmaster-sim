@@ -49,9 +49,11 @@ struct AbilityTable {
 }
 
 static TABLES: LazyLock<Vec<AbilityTable>> = LazyLock::new(|| {
-    [include_str!(
-        "../../../data/sim/ability_score_archetype_example.txt"
-    )]
+    [
+        include_str!("../../../data/sim/ability_score_archetype_example.txt"),
+        include_str!("../../../data/sim/ability_score_warrior.txt"),
+        include_str!("../../../data/sim/ability_score_brute.txt"),
+    ]
     .iter()
     .map(|source| {
         let mut lines = source.lines();
@@ -149,6 +151,89 @@ impl PlayerConfig {
 mod tests {
     use super::*;
     use crate::game_logic::{WeaponId, npc_progression::NpcMode};
+
+    #[test]
+    fn warrior_and_brute_apply_each_quality_through_level_twenty() {
+        use AbilityQuality::{Elite, Heroic, Normal};
+        let mut player = PlayerConfig::new("NPC", WeaponId::new(0));
+        player.level = 20;
+        for (name, quality, expected) in [
+            (
+                "Warrior",
+                Normal,
+                [(16, 92), (11, 51), (10, 36), (16, 88), (16, 88), (9, 17)],
+            ),
+            (
+                "Warrior",
+                Elite,
+                [(18, 50), (12, 45), (11, 21), (18, 50), (18, 41), (10, 6)],
+            ),
+            (
+                "Warrior",
+                Heroic,
+                [(20, 13), (13, 34), (12, 5), (20, 13), (20, 3), (10, 86)],
+            ),
+            (
+                "Brute",
+                Normal,
+                [(19, 89), (8, 17), (11, 65), (11, 61), (19, 89), (10, 51)],
+            ),
+            (
+                "Brute",
+                Elite,
+                [(21, 81), (9, 1), (12, 55), (12, 55), (21, 81), (11, 40)],
+            ),
+            (
+                "Brute",
+                Heroic,
+                [(23, 64), (9, 81), (13, 58), (13, 58), (23, 64), (12, 29)],
+            ),
+        ] {
+            player.npc_mode = Some(NpcMode {
+                starting: AbilityChoice {
+                    archetype: name.into(),
+                    quality,
+                },
+                looks_roll: 14,
+                ..NpcMode::default()
+            });
+            player.apply_npc_progression(&[]);
+            assert_eq!(
+                [
+                    (player.strength_base, player.strength_pct),
+                    (player.intelligence, player.intelligence_pct),
+                    (player.wisdom, player.wisdom_pct),
+                    (player.dex_base, player.dex_pct),
+                    (player.constitution, player.constitution_pct),
+                    (player.charisma, player.charisma_pct),
+                ],
+                expected,
+                "{name} {quality:?}"
+            );
+            assert_eq!((player.looks, player.looks_pct), (14, 1));
+        }
+    }
+
+    #[test]
+    fn brute_starting_scores_can_use_warrior_level_gains() {
+        let mut player = PlayerConfig::new("NPC", WeaponId::new(0));
+        player.npc_mode = Some(NpcMode {
+            starting: AbilityChoice {
+                archetype: "Brute".into(),
+                quality: AbilityQuality::Heroic,
+            },
+            separate_progression: Some(AbilityChoice {
+                archetype: "Warrior".into(),
+                quality: AbilityQuality::Normal,
+            }),
+            ..NpcMode::default()
+        });
+        for (level, strength) in [(1, (16, 1)), (5, (16, 57)), (6, (16, 75)), (20, (19, 92))] {
+            player.level = level;
+            player.apply_npc_progression(&[]);
+            assert_eq!((player.strength_base, player.strength_pct), strength);
+        }
+    }
 
     #[test]
     fn jack_uses_attained_levels_and_keeps_looks_when_recalculating() {
