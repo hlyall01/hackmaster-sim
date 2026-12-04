@@ -194,7 +194,7 @@ impl BulkContext {
                 super::WeaponSetup::Melee => &s.melee, super::WeaponSetup::Ranged => &s.ranged,
             });
             let adjustment = if combatants.len() == 2 {
-                combatants[1-i].sheet.offense.weapon.defender_knockback_step_adjustment
+                combatants[1-i].sheet.offense.weapon.defender_knockback_step_adjustment()
             } else { 0 };
             super::prepared_fighter::PreparedFighter::new(&start.sheet, adjustment).into()
         }).collect();
@@ -1746,7 +1746,12 @@ impl SimState {
                 if counter.shield_block {
                     self.apply_shield_strike_speedup(attacker_idx, self.elapsed_seconds as f32);
                 }
-                self.apply_knockback(defender_idx, attacker_idx, counter.knockback_ft);
+                self.apply_knockback(
+                    defender_idx,
+                    attacker_idx,
+                    counter.knockback_ft,
+                    counter.damage_source.impaler_direction(counter.is_ranged),
+                );
                 self.first_attack_time.get_or_insert(self.elapsed_seconds);
                 if counter.trauma_applied {
                     self.combatants[attacker_idx].state.saw_trauma = true;
@@ -2032,7 +2037,10 @@ impl SimState {
         }
     }
 
-    fn apply_knockback(&mut self, attacker_idx: usize, defender_idx: usize, knockback_ft: f32) {
+    fn apply_knockback(
+        &mut self, attacker_idx: usize, defender_idx: usize, knockback_ft: f32,
+        direction: Option<super::ImpalerDirection>,
+    ) {
         if knockback_ft <= 0.0 {
             return;
         }
@@ -2041,6 +2049,13 @@ impl SimState {
         }
         let tile_size_ft = self.config.tile_size_ft.max(0.01);
         let tiles = (knockback_ft / tile_size_ft).ceil() as i32;
+        if knockback_ft >= (2 * super::knockback::IMPALER_STEP_FT) as f32
+            && let Some(direction) = direction.and_then(super::ImpalerDirection::grid_step)
+        {
+            let from = self.actors[defender_idx].position;
+            self.actors[defender_idx].position = from.offset(direction, tiles);
+            return;
+        }
         self.move_away(defender_idx, attacker_idx, tiles);
     }
 
@@ -2587,7 +2602,12 @@ impl SimState {
                 if event.precognition_triggered {
                     self.apply_precognition_evasion(event.defender_idx, defender_evasion);
                 }
-                self.apply_knockback(event.attacker_idx, event.defender_idx, event.knockback_ft);
+                self.apply_knockback(
+                    event.attacker_idx,
+                    event.defender_idx,
+                    event.knockback_ft,
+                    event.damage_source.impaler_direction(event.is_ranged),
+                );
                 if self.first_attack_time.is_none() {
                     self.first_attack_time = Some(self.elapsed_seconds);
                 }
@@ -2661,6 +2681,7 @@ impl SimState {
                         counter.attacker_idx,
                         counter.defender_idx,
                         counter.knockback_ft,
+                        counter.damage_source.impaler_direction(counter.is_ranged),
                     );
                     if self.log_events {
                         let counter_event = CombatEvent {
@@ -2907,6 +2928,7 @@ impl SimState {
                         event.attacker_idx,
                         event.defender_idx,
                         event.knockback_ft,
+                        event.damage_source.impaler_direction(event.is_ranged),
                     );
                     if self.first_attack_time.is_none() {
                         self.first_attack_time = Some(self.elapsed_seconds);
@@ -2981,6 +3003,7 @@ impl SimState {
                             counter.attacker_idx,
                             counter.defender_idx,
                             counter.knockback_ft,
+                            counter.damage_source.impaler_direction(counter.is_ranged),
                         );
                         if self.log_events {
                             let counter_event = CombatEvent {
@@ -3102,6 +3125,33 @@ mod tests {
         defender.sheet.offense.offhand = None;
         Arc::make_mut(&mut defender.sheet.offense.weapon).is_unarmed = false;
         assert!(!unarmed_opponent(&defender));
+    }
+
+    #[test]
+    fn impaler_launch_uses_chosen_direction_only_on_double_or_greater_melee_impacts() {
+        use crate::core::sim::{ImpalerDirection::*, WeaponProfile};
+        let mut sim = speed_duel(false, false, false);
+        sim.config.grid_width = 100;
+        sim.config.grid_height = 100;
+        sim.config.tile_size_ft = 5.0;
+        sim.actors[0].position = GridPos::new(18, 20);
+        for (choice, distance, ranged, dx, dy) in [
+            (Some(North), 10.0, false, 2, 0),
+            (Some(North), 20.0, false, 0, -4),
+            (Some(South), 30.0, false, 0, 6),
+            (Some(West), 20.0, false, -4, 0),
+            (Some(East), 20.0, false, 4, 0),
+            (Some(Away), 20.0, false, 4, 0),
+            (Some(North), 20.0, true, 4, 0),
+            (None, 20.0, false, 4, 0),
+        ] {
+            let source = ImpactSource::Weapon(std::sync::Arc::new(WeaponProfile {
+                impaler_direction: choice, ..WeaponProfile::default()
+            }), WeaponSlot::Secondary);
+            sim.actors[1].position = GridPos::new(20, 20);
+            sim.apply_knockback(0, 1, distance, source.impaler_direction(ranged));
+            assert_eq!(sim.actors[1].position, GridPos::new(20 + dx, 20 + dy));
+        }
     }
 
     fn speed_duel(attacker_unarmed: bool, defender_unarmed: bool, ranged: bool) -> SimState {

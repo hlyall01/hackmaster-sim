@@ -1549,7 +1549,7 @@
     {
       "id": "kanian_impaler",
       "name": "Kanian Impaler",
-      "description": "Requires proficiency in at least one type of size L spear. When attacking with a size L spear, consider opponents one size category smaller for knock-backs. When you deal a double or greater knock-back, you may choose the direction to launch your opponent as you withdraw your spear.",
+      "description": "Requires proficiency in at least one type of size L spear. When attacking with a size L spear, consider opponents one size category smaller for knock-backs. Each knock-back step moves the opponent 10 feet. When you deal a double or greater knock-back (20 feet or more), you may choose the direction to launch your opponent as you withdraw your spear.",
       "cost_bp": 20,
       "category": "Weapon Styles",
       "max_rank": 1,

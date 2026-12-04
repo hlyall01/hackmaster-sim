@@ -22,6 +22,13 @@ pub(super) enum ImpactSource {
 }
 
 impl ImpactSource {
+    pub(super) fn impaler_direction(&self, is_ranged: bool) -> Option<super::ImpalerDirection> {
+        match self {
+            Self::Weapon(weapon, _) if !is_ranged => weapon.impaler_direction,
+            _ => None,
+        }
+    }
+
     pub(super) fn spell(effect: &super::ConfiguredEffect) -> Self {
         if effect.name == effect.catalog.name {
             Self::Spell(effect.catalog.clone())

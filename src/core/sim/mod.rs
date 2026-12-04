@@ -15,7 +15,7 @@ mod engine;
 mod intimidation;
 mod prepared_fighter;
 mod knockback;
-pub use knockback::{KnockbackRule, knockback_rule_for_attack};
+pub use knockback::{ImpalerDirection, KnockbackRule, knockback_rule_for_attack};
 mod modifiers;
 mod movement;
 mod ranged_styles;

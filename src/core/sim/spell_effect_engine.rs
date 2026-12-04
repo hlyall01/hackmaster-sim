@@ -418,7 +418,7 @@ impl SimState {
             0.0
         };
         if push > 0.0 {
-            self.apply_knockback(caster, target, push);
+            self.apply_knockback(caster, target, push, None);
             let speed = self.combatants[target].sheet.offense.weapon.speed;
             crate::core::sim::combat::apply_knockback_recovery(
                 &mut self.combatants[target],

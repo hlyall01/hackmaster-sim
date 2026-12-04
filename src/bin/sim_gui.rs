@@ -3546,6 +3546,19 @@ fn render_default_weapon_style_selector(
                 "The selected style is learned but incompatible with the current equipment. Combat falls back to no style.",
             );
         }
+        if compatible.iter().any(|id| id == "kanian_impaler") {
+            use sim::ImpalerDirection::*;
+            ui.horizontal(|ui| {
+                ui.label("Kanian Impaler launch");
+                egui::ComboBox::from_id_source(format!("{id_prefix}_impaler_direction"))
+                    .selected_text(player.impaler_direction.label())
+                    .show_ui(ui, |ui| {
+                        for direction in [Away, North, East, South, West] {
+                            ui.selectable_value(&mut player.impaler_direction, direction, direction.label());
+                        }
+                    });
+            }).response.on_hover_text("Choose the direction of a double or greater melee spear knock-back (20 ft or more).");
+        }
         if compatible.iter().any(|id| id == "whistling_wind") {
             ui.horizontal(|ui| {
                 ui.label("Whistling Wind pace");
@@ -4997,7 +5010,7 @@ fn render_player_editor(
                     || weapon.range_bands_feet.is_some();
                 let rule = sim::knockback_rule_for_attack(&combatant, &opponent_combatant,
                     Some(slot), ranged, false);
-                ui.label(format!("{label} knockback vs current target: 5 ft per {} impact damage", rule.damage_per_step))
+                ui.label(format!("{label} knockback vs current target: {} ft per {} impact damage", rule.feet_per_step(), rule.damage_per_step))
                     .on_hover_text(format!("Target threshold {} {:+} weapon/style {:+} mounted movement. Shield hits also use damage before reduction.",
                         rule.base_threshold, rule.weapon_adjustment, rule.mounted_adjustment));
             }
@@ -5503,6 +5516,7 @@ fn apply_fighter_preset(
     player.hold_at_bay = maneuvers.hold_at_bay;
     player.called_shot = maneuvers.called_shot;
     player.ranged_styles = maneuvers.ranged_styles;
+    player.impaler_direction = maneuvers.impaler_direction;
     player.power_attack = maneuvers.power_attack;
     player.aggressive_attack = maneuvers.aggressive_attack;
     player.charge = maneuvers.charge;
@@ -5682,6 +5696,7 @@ fn fighter_preset_from_player(
         decline_pursuit: player.decline_pursuit,
         maneuvers: game_logic::CombatManeuverConfig {
             ranged_styles: player.ranged_styles,
+            impaler_direction: player.impaler_direction,
             use_jab: player.use_jab,
             hold_at_bay: player.hold_at_bay,
             called_shot: player.called_shot,
@@ -6126,6 +6141,9 @@ fn format_talent_requirement_failure(
         }
         game_logic::TalentRequirementFailure::MissingHobblerProficiency => {
             "Requires proficiency in at least one polearm or spear.".to_string()
+        }
+        game_logic::TalentRequirementFailure::MissingLargeSpearProficiency => {
+            "Requires proficiency in at least one size L spear.".to_string()
         }
         game_logic::TalentRequirementFailure::MissingIthicanPrinceProficiency => {
             "Requires shield proficiency and at least one small sword proficiency.".to_string()
@@ -6981,6 +6999,9 @@ mod tests {
         let mut app = SimGuiApp::new();
         app.apply_default_fighter_preset(0, "Arthur Du Randt", None);
         app.apply_default_fighter_preset(1, "Wren", None);
+        // Exercise a single ordinary knock-back so Arthur stays on his feet.
+        app.players[1].default_weapon_style_ids = Some(Vec::new());
+        app.players[0].knockback_step -= 5;
         // Seed 2 gives a five-foot push, seed 4 a miss. A slow return also
         // checks an overdue swing and a swing still on cooldown after closing.
         for (seed, knockback, return_speed, existing_due, expected_swing) in [
@@ -7034,7 +7055,7 @@ mod tests {
         assert_eq!(rule.weapon_adjustment, -5);
         assert_eq!(rule.mounted_adjustment, -5);
         assert_eq!(rule.damage_per_step, 5);
-        assert_eq!(rule.distance_ft(38), 35.0);
+        assert_eq!(rule.distance_ft(38), 70.0);
     }
 
     #[test]
@@ -7354,6 +7375,7 @@ mod tests {
         app.players[0].racial_talents.age_years = 650;
         app.players[0].racial_talents.average_artistry_painting = true;
         app.players[0].racial_talents.warpaint_prepared = true;
+        app.players[0].impaler_direction = sim::ImpalerDirection::North;
         app.players[0].ranged_styles = sim::RangedStyleConfig {
             whistling_wind_pace: sim::BowPace::Run,
             gravesend_aim: sim::GravesendAim::ForceTrauma,
@@ -7377,6 +7399,7 @@ mod tests {
             &app.race_catalog,
         );
         assert_eq!(loaded.magic, app.players[0].magic);
+        assert_eq!(loaded.impaler_direction, sim::ImpalerDirection::North);
         assert_eq!(loaded.ranged_styles, app.players[0].ranged_styles);
         assert_eq!(loaded.ranged_weapon_setup, app.players[0].ranged_weapon_setup);
         assert_eq!(loaded.iron_weapon, app.players[0].iron_weapon);

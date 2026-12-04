@@ -285,6 +285,8 @@ pub struct FighterMasteries {
 pub struct CombatManeuverConfig {
     #[serde(default)]
     pub ranged_styles: sim::RangedStyleConfig,
+    #[serde(default)]
+    pub impaler_direction: sim::ImpalerDirection,
     #[serde(default, skip_serializing_if = "is_false")]
     pub use_jab: bool,
     #[serde(default, skip_serializing_if = "is_false")]
@@ -328,6 +330,7 @@ impl Default for CombatManeuverConfig {
     fn default() -> Self {
         Self {
             ranged_styles: sim::RangedStyleConfig::default(),
+            impaler_direction: sim::ImpalerDirection::default(),
             use_jab: false,
             hold_at_bay: false,
             called_shot: false,
@@ -546,6 +549,8 @@ pub struct PlayerConfig {
     pub decline_pursuit: bool,
     #[serde(default)]
     pub ranged_styles: sim::RangedStyleConfig,
+    #[serde(default)]
+    pub impaler_direction: sim::ImpalerDirection,
     pub use_jab: bool,
     pub hold_at_bay: bool,
     pub called_shot: bool,
@@ -631,6 +636,7 @@ impl PlayerConfig {
             weapon_masteries: WeaponMasteries::new(),
             two_hand_grip: false,
             ranged_styles: sim::RangedStyleConfig::default(),
+            impaler_direction: sim::ImpalerDirection::default(),
             one_path_piercing: false,
             decline_pursuit: false,
             use_jab: false,
@@ -1163,6 +1169,7 @@ pub fn talent_is_implemented(spec: &TalentSpec) -> bool {
             | "defiant"
             | "superior_defense"
             | "edge_counter"
+            | TALENT_ID_KANIAN_IMPALER
     )
 }
 
@@ -1329,6 +1336,7 @@ pub enum TalentRequirementFailure {
     MissingHammererProficiency,
     MissingHobblerProficiency,
     MissingIthicanPrinceProficiency,
+    MissingLargeSpearProficiency,
     MissingQuietRiverProficiency,
     MissingRegenstatProficiency,
     MissingReturnerProficiency,
@@ -1697,6 +1705,9 @@ pub fn evaluate_talent_requirements(
         });
     }
     match spec.id.as_str() {
+        TALENT_ID_KANIAN_IMPALER if !has_weapon_matching(context, is_large_spear) => {
+            failures.push(TalentRequirementFailure::MissingLargeSpearProficiency);
+        }
         TALENT_ID_TWELVE_PATHS => {
             if !has_size_l_large_sword_proficiency(context) {
                 failures.push(TalentRequirementFailure::MissingSizeLLargeSwordProficiency);
@@ -1935,6 +1946,7 @@ fn is_proficiency_requirement_failure(failure: &TalentRequirementFailure) -> boo
             | TalentRequirementFailure::MissingFymblwngerProficiency
             | TalentRequirementFailure::MissingHammererProficiency
             | TalentRequirementFailure::MissingHobblerProficiency
+            | TalentRequirementFailure::MissingLargeSpearProficiency
             | TalentRequirementFailure::MissingIthicanPrinceProficiency
             | TalentRequirementFailure::MissingQuietRiverProficiency
             | TalentRequirementFailure::MissingRegenstatProficiency
@@ -2221,9 +2233,7 @@ pub fn weapon_style_compatible_with_loadout(
         TALENT_ID_UNBREAKABLE_WALL => standard_shield
             .map(|shield| is_large_or_tower_shield_name(&shield.name))
             .unwrap_or(false),
-        TALENT_ID_KANIAN_IMPALER => {
-            weapon.group == WeaponGroup::Spears && weapon.size == WeaponSize::Large
-        }
+        TALENT_ID_KANIAN_IMPALER => is_large_spear(weapon),
         // Data-driven or modded styles without a built-in equipment rule
         // remain usable. Their effect filters still decide what they change.
         _ => true,
@@ -3548,12 +3558,14 @@ pub fn called_shot_target_defense_bonus_against_target(
     called_shot_target_defense_bonus_for_armor_type(attacker, target_armor_type)
 }
 
-fn kanian_impaler_knockback_adjustment(style_active: bool, weapon: &WeaponPreset) -> i32 {
-    if style_active && weapon.group == WeaponGroup::Spears && weapon.size == WeaponSize::Large {
-        -5
-    } else {
-        0
-    }
+fn is_large_spear(weapon: &WeaponPreset) -> bool {
+    weapon.group == WeaponGroup::Spears && weapon.size == WeaponSize::Large
+}
+
+fn impaler_direction(
+    player: &PlayerConfig, style_active: bool, weapon: &WeaponPreset,
+) -> Option<sim::ImpalerDirection> {
+    (style_active && is_large_spear(weapon)).then_some(player.impaler_direction)
 }
 
 fn resolve_misc_modifiers(player: &PlayerConfig) -> MiscRollModifiers {
@@ -5776,7 +5788,8 @@ fn build_combatant_profile(
                         modifiers.crit_severity_bonus_for_group(offhand_preset.group) + offhand_quality.critical_bonus();
                     let offhand_is_unarmed = offhand_preset.group == WeaponGroup::Unarmed;
                     let offhand_is_small = matches!(offhand_preset.size, WeaponSize::Small);
-                    let offhand_knockback_adjustment = kanian_impaler_knockback_adjustment(
+                    let offhand_impaler_direction = impaler_direction(
+                        player,
                         modifiers.kanian_impaler_style,
                         offhand_preset,
                     );
@@ -5824,7 +5837,7 @@ fn build_combatant_profile(
                             ),
                             crit_min_roll_ranged: offhand_crit_min_roll_ranged,
                             crit_severity_bonus: offhand_crit_severity_bonus,
-                            defender_knockback_step_adjustment: offhand_knockback_adjustment,
+                            impaler_direction: offhand_impaler_direction,
                         }),
                     });
                 }
@@ -5981,8 +5994,8 @@ fn build_combatant_profile(
             sim::ModifierOpI32::Set(1),
         );
     }
-    let defender_knockback_step_adjustment =
-        kanian_impaler_knockback_adjustment(modifiers.kanian_impaler_style, weapon_preset);
+    let impaler_direction =
+        impaler_direction(player, modifiers.kanian_impaler_style, weapon_preset);
     let one_path = one_path_active(&modifiers, player, weapon_preset);
     let weapon_damage = if one_path {
         reduce_damage_dice(&weapon_damage)
@@ -6132,7 +6145,7 @@ fn build_combatant_profile(
                 crit_min_roll,
                 crit_min_roll_ranged,
                 crit_severity_bonus,
-                defender_knockback_step_adjustment,
+                impaler_direction,
             }),
             offhand: offhand_profile,
         },
@@ -11153,6 +11166,7 @@ mod tests {
             .find(|talent| talent.id == "kanian_impaler")
             .expect("Missing Kanian Impaler talent");
         assert_eq!(talent.name, "Kanian Impaler");
+        assert!(talent_is_implemented(talent));
     }
 
     #[test]
@@ -11170,15 +11184,27 @@ mod tests {
             .map(|(idx, _)| WeaponId::new(idx))
             .expect("Missing size L spear");
         let mut player = base_player(weapon_id);
+        player.impaler_direction = sim::ImpalerDirection::North;
+        let stats = ability_set_from_player(&player);
+        let spec = find_talent_spec(&talents, TALENT_ID_KANIAN_IMPALER).unwrap();
+        let context = TalentContext {
+            age_years: 0, average_artistry_painting: false, level: 1, stats: &stats,
+            talents: &[], proficiencies: &[], weapon_catalog: Some(&weapons),
+        };
+        assert_eq!(evaluate_talent_requirements(spec, &context),
+            vec![TalentRequirementFailure::MissingLargeSpearProficiency]);
+        let proficiencies = [weapons.get(weapon_id).unwrap().name.clone()];
+        assert!(evaluate_talent_requirements(spec, &TalentContext { proficiencies: &proficiencies, ..context }).is_empty());
         add_talent(&mut player, "kanian_impaler", None);
         let combatant =
             build_combatant(&player, &weapons, &armor, &shields, &npc_presets, &talents);
+        assert_eq!(combatant.sheet.offense.weapon.impaler_direction, Some(sim::ImpalerDirection::North));
         assert_eq!(
             combatant
                 .sheet
                 .offense
                 .weapon
-                .defender_knockback_step_adjustment,
+                .defender_knockback_step_adjustment(),
             -5
         );
     }
@@ -11210,7 +11236,7 @@ mod tests {
                 .sheet
                 .offense
                 .weapon
-                .defender_knockback_step_adjustment,
+                .defender_knockback_step_adjustment(),
             0
         );
     }
@@ -11238,7 +11264,7 @@ mod tests {
                 .sheet
                 .offense
                 .weapon
-                .defender_knockback_step_adjustment,
+                .defender_knockback_step_adjustment(),
             0
         );
     }

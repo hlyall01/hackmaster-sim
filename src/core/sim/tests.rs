@@ -232,7 +232,7 @@ fn combatant_basic(
                 crit_min_roll: 20,
                 crit_min_roll_ranged: None,
                 crit_severity_bonus: 0,
-                defender_knockback_step_adjustment: 0,
+                impaler_direction: None,
             }),
             offhand: None,
         },
@@ -590,6 +590,7 @@ fn player_config_from_preset(
     player.hold_at_bay = maneuvers.hold_at_bay;
     player.called_shot = maneuvers.called_shot;
     player.ranged_styles = maneuvers.ranged_styles;
+    player.impaler_direction = maneuvers.impaler_direction;
     player.power_attack = maneuvers.power_attack;
     player.aggressive_attack = maneuvers.aggressive_attack;
     player.charge = maneuvers.charge;
@@ -1434,7 +1435,7 @@ fn advanced_sighting_scale_keeps_throwing_axe_at_minus_six_at_sixty_feet() {
         crit_min_roll: 20,
         crit_min_roll_ranged: None,
         crit_severity_bonus: 0,
-        defender_knockback_step_adjustment: 0,
+        impaler_direction: None,
     };
 
     let penalty = range_modifier_for_weapon_with_scale(&weapon, 60.0, 0.666);
@@ -1912,7 +1913,7 @@ fn ranged_weapons_cannot_hold_at_bay() {
         crit_min_roll: 20,
         crit_min_roll_ranged: None,
         crit_severity_bonus: 0,
-        defender_knockback_step_adjustment: 0,
+        impaler_direction: None,
     });
     let melee_weapon = Arc::new(WeaponProfile {
         attack_penetrates_early: false,
@@ -1951,7 +1952,7 @@ fn ranged_weapons_cannot_hold_at_bay() {
         crit_min_roll: 20,
         crit_min_roll_ranged: None,
         crit_severity_bonus: 0,
-        defender_knockback_step_adjustment: 0,
+        impaler_direction: None,
     });
     let mut maneuvers = ManeuverProfile::default();
     maneuvers.hold_at_bay = true;
@@ -2174,7 +2175,7 @@ fn equal_reach_trauma_does_not_block_simultaneous_attacks() {
                 crit_min_roll: 20,
                 crit_min_roll_ranged: None,
                 crit_severity_bonus: 0,
-                defender_knockback_step_adjustment: 0,
+                impaler_direction: None,
             }),
             offhand: None,
         },
@@ -3125,7 +3126,7 @@ fn equal_reach_knockback_does_not_block_simultaneous_attacks() {
                 crit_min_roll: 20,
                 crit_min_roll_ranged: None,
                 crit_severity_bonus: 0,
-                defender_knockback_step_adjustment: 0,
+                impaler_direction: None,
             }),
             offhand: None,
         },
@@ -7262,7 +7263,7 @@ fn throwing_axe_switches_to_melee_at_close_range() {
         crit_min_roll: 20,
         crit_min_roll_ranged: None,
         crit_severity_bonus: 0,
-        defender_knockback_step_adjustment: 0,
+        impaler_direction: None,
     });
     let melee_weapon = Arc::new(WeaponProfile {
         attack_penetrates_early: false,
@@ -7301,7 +7302,7 @@ fn throwing_axe_switches_to_melee_at_close_range() {
         crit_min_roll: 20,
         crit_min_roll_ranged: None,
         crit_severity_bonus: 0,
-        defender_knockback_step_adjustment: 0,
+        impaler_direction: None,
     });
     let attacker = Combatant::new(CombatantSheet {
         name: "Thrower".to_string(),
@@ -7479,7 +7480,7 @@ fn throwing_axe_cooldown_resets_on_melee_engagement() {
         crit_min_roll: 20,
         crit_min_roll_ranged: None,
         crit_severity_bonus: 0,
-        defender_knockback_step_adjustment: 0,
+        impaler_direction: None,
     });
     let melee_weapon = Arc::new(WeaponProfile {
         attack_penetrates_early: false,
@@ -7518,7 +7519,7 @@ fn throwing_axe_cooldown_resets_on_melee_engagement() {
         crit_min_roll: 20,
         crit_min_roll_ranged: None,
         crit_severity_bonus: 0,
-        defender_knockback_step_adjustment: 0,
+        impaler_direction: None,
     });
     let attacker = Combatant::new(CombatantSheet {
         name: "Thrower".to_string(),
@@ -8281,7 +8282,7 @@ fn kanian_impaler_knockback_adjustment_increases_distance() {
         20,
     );
     let mut weapon = attacker.sheet.offense.weapon.as_ref().clone();
-    weapon.defender_knockback_step_adjustment = -5;
+    weapon.impaler_direction = Some(super::ImpalerDirection::Away);
     attacker.sheet.offense.weapon = Arc::new(weapon);
     let defender = combatant_basic(
         "Defender".to_string(),
@@ -8318,5 +8319,5 @@ fn kanian_impaler_knockback_adjustment_increases_distance() {
         None,
         &mut rng,
     );
-    assert_eq!(outcome.knockback_ft, 10.0);
+    assert_eq!(outcome.knockback_ft, 20.0);
 }

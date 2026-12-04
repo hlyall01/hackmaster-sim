@@ -17,7 +17,7 @@ fn fighters(raw: i32, mounted: bool, impaler: bool) -> Vec<Combatant> {
         shield_damage_expr: Some(raw.to_string()),
         shield_damage_expr_cache: Some(DamageExprCache::new(&raw.to_string())),
         crit_min_roll: 100,
-        defender_knockback_step_adjustment: if impaler { -5 } else { 0 },
+        impaler_direction: impaler.then_some(crate::core::sim::ImpalerDirection::Away),
         ..WeaponProfile::default()
     });
     sheet.maneuvers.mounted = mounted;
@@ -44,7 +44,7 @@ fn knockback_threshold_reductions_stack_and_charge_multiplies_damage_before_roun
                         charge,
                     );
                     let threshold = 15 - if mounted { 5 } else { 0 } - if impaler { 5 } else { 0 };
-                    let expected = (raw * if charge { 2 } else { 1 } / threshold * 5) as f32;
+                    let expected = (raw * if charge { 2 } else { 1 } / threshold * if impaler { 10 } else { 5 }) as f32;
                     let outcome = resolve_attack(
                         &mut actors,
                         0,
@@ -154,7 +154,7 @@ fn shield_blocks_knock_back_even_when_dr_prevents_all_hp_damage() {
                     assert_eq!(shield_damage, 26);
                     assert_eq!(damage, 0);
                     assert_eq!(actors[1].state.hp, 10_000);
-                    assert_eq!(knockback, if charge { 50.0 } else { 25.0 });
+                    assert_eq!(knockback, if charge { 100.0 } else { 50.0 });
                     assert_eq!(actors[1].state.next_attack_time_primary, Some(10.0));
                     found = true;
                     break;
@@ -204,7 +204,7 @@ fn knockback_uses_actual_weapon_slot_and_preserves_defender_resistance() {
     let mut actors = fighters(29, true, true);
     actors[1].sheet.defense.knockback_step = 25;
     let mut offhand = (*actors[0].sheet.offense.weapon).clone();
-    offhand.defender_knockback_step_adjustment = 0;
+    offhand.impaler_direction = None;
     actors[0].sheet.offense.offhand = Some(OffhandProfile {
         attack_bonus: 0,
         strength_damage: 0,
@@ -217,7 +217,7 @@ fn knockback_uses_actual_weapon_slot_and_preserves_defender_resistance() {
     ] {
         let rule = knockback_rule_for_attack(&actors[0], &actors[1], slot, false, false);
         assert_eq!(rule.damage_per_step, threshold);
-        assert_eq!(rule.distance_ft(29), 5.0);
+        assert_eq!(rule.distance_ft(29), if slot == Some(WeaponSlot::Primary) { 10.0 } else { 5.0 });
     }
 }
 
@@ -339,7 +339,7 @@ fn knockdown_does_not_shorten_existing_incapacitation() {
 }
 
 #[test]
-fn moving_mounted_impaler_38_raw_30_damage_knocks_back_35_feet() {
+fn moving_mounted_impaler_38_raw_30_damage_knocks_back_70_feet() {
     for counter in [false, true] {
         let mut actors = fighters(38, true, true);
         actors[1].sheet.defense.armor_dr = 8;
@@ -377,7 +377,7 @@ fn moving_mounted_impaler_38_raw_30_damage_knocks_back_35_feet() {
         };
         assert!(hit);
         assert_eq!(damage, 30);
-        assert_eq!(distance, 35.0);
+        assert_eq!(distance, 70.0);
         assert_eq!(actors[1].state.knockback_immobile_seconds, 1);
     }
 }

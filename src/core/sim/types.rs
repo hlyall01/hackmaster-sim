@@ -131,6 +131,10 @@ impl WeaponProfile {
         (cached.bands == self.range_bands_feet && (cached.bands.is_some() || &*cached.name == self.name))
             .then_some(cached.max)
     }
+
+    pub fn defender_knockback_step_adjustment(&self) -> i32 {
+        if self.impaler_direction.is_some() { -5 } else { 0 }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -171,7 +175,7 @@ pub struct WeaponProfile {
     pub crit_min_roll: i32,
     pub crit_min_roll_ranged: Option<i32>,
     pub crit_severity_bonus: i32,
-    pub defender_knockback_step_adjustment: i32,
+    pub impaler_direction: Option<super::ImpalerDirection>,
 }
 
 impl WeaponProfile {
@@ -643,7 +647,7 @@ impl Default for WeaponProfile {
             crit_min_roll: 20,
             crit_min_roll_ranged: None,
             crit_severity_bonus: 0,
-            defender_knockback_step_adjustment: 0,
+            impaler_direction: None,
         }
     }
 }
