@@ -37,63 +37,91 @@ impl Default for AbilityChoice {
     }
 }
 
+#[derive(Deserialize)]
 struct StatRow {
-    // Hundredths from /01. None uses the NPC's saved 3d6 roll.
-    start: [Option<u16>; 3],
-    gains: [[u16; 4]; 3],
+    #[serde(deserialize_with = "deserialize_start")]
+    start: Option<u16>,
+    gains: LevelGains,
 }
 
+fn deserialize_start<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<u16>, D::Error> {
+    use serde::de::Error;
+    let value = String::deserialize(deserializer)?;
+    if value == "3d6" {
+        return Ok(None);
+    }
+    let invalid = || D::Error::custom(format!("invalid NPC starting score {value}"));
+    let (base, fraction) = value.split_once('/').ok_or_else(invalid)?;
+    let base: u8 = base.parse().map_err(|_| invalid())?;
+    let fraction: u8 = fraction.parse().map_err(|_| invalid())?;
+    if !(1..=25).contains(&base) || !(1..=100).contains(&fraction) {
+        return Err(invalid());
+    }
+    Ok(Some(u16::from(base) * 100 + u16::from(fraction) - 1))
+}
+
+#[derive(Deserialize)]
+struct LevelGains {
+    #[serde(rename = "2-5")]
+    levels_2_5: u8,
+    #[serde(rename = "6-10")]
+    levels_6_10: u8,
+    #[serde(rename = "11-15")]
+    levels_11_15: u8,
+    #[serde(rename = "16-20")]
+    levels_16_20: u8,
+}
+
+impl LevelGains {
+    fn by_band(&self) -> [u8; 4] {
+        [
+            self.levels_2_5,
+            self.levels_6_10,
+            self.levels_11_15,
+            self.levels_16_20,
+        ]
+    }
+}
+
+#[derive(Deserialize)]
+struct StatRows {
+    str: StatRow,
+    dex: StatRow,
+    int: StatRow,
+    wis: StatRow,
+    con: StatRow,
+    lks: StatRow,
+    cha: StatRow,
+}
+
+#[derive(Deserialize)]
 struct AbilityTable {
     name: String,
-    rows: [StatRow; 7],
+    normal: StatRows,
+    elite: StatRows,
+    heroic: StatRows,
+}
+
+impl AbilityTable {
+    fn rows(&self, quality: AbilityQuality) -> [&StatRow; 7] {
+        let stats = match quality {
+            AbilityQuality::Normal => &self.normal,
+            AbilityQuality::Elite => &self.elite,
+            AbilityQuality::Heroic => &self.heroic,
+        };
+        [
+            &stats.str, &stats.dex, &stats.int, &stats.wis, &stats.con, &stats.lks, &stats.cha,
+        ]
+    }
 }
 
 static TABLES: LazyLock<Vec<AbilityTable>> = LazyLock::new(|| {
-    [
-        include_str!("../../../data/sim/ability_score_archetype_example.txt"),
-        include_str!("../../../data/sim/ability_score_warrior.txt"),
-        include_str!("../../../data/sim/ability_score_brute.txt"),
-    ]
-    .iter()
-    .map(|source| {
-        let mut lines = source.lines();
-        let mut name = lines
-            .next()
-            .unwrap()
-            .split_whitespace()
-            .next()
-            .unwrap()
-            .to_owned();
-        name[..1].make_ascii_uppercase();
-        let rows = ["str", "dex", "int", "wis", "con", "lks", "cha"].map(|stat| {
-            let mut cells = lines
-                .clone()
-                .map(str::split_whitespace)
-                .find(|row| row.clone().next() == Some(stat))
-                .expect("missing NPC ability row");
-            cells.next();
-            let start = std::array::from_fn(|_| {
-                let value = cells.next().expect("missing starting score");
-                if value == "3d6" {
-                    return None;
-                }
-                let (base, fraction) = value.split_once('/').expect("expected base/percentile");
-                Some(base.parse::<u16>().unwrap() * 100 + fraction.parse::<u16>().unwrap() - 1)
-            });
-            let gains = if cells.clone().next().is_none() {
-                [[0; 4]; 3]
-            } else {
-                std::array::from_fn(|_| {
-                    std::array::from_fn(|_| {
-                        cells.next().expect("missing level band").parse().unwrap()
-                    })
-                })
-            };
-            StatRow { start, gains }
-        });
-        AbilityTable { name, rows }
-    })
-    .collect()
+    serde_json::from_str(include_str!(
+        "../../../data/sim/npc_ability_progressions.json"
+    ))
+    .expect("invalid NPC ability progression catalog")
 });
 
 pub fn ability_archetypes() -> impl Iterator<Item = String> {
@@ -124,13 +152,20 @@ impl PlayerConfig {
             (&mut self.looks, &mut self.looks_pct),
             (&mut self.charisma, &mut self.charisma_pct),
         ];
-        for (i, (whole, percentile)) in scores.into_iter().enumerate() {
-            let initial = base.rows[i].start[start.quality as usize]
+        for (((whole, percentile), starting_row), growth_row) in scores
+            .into_iter()
+            .zip(base.rows(start.quality))
+            .zip(gains.rows(growth.quality))
+        {
+            let initial = starting_row
+                .start
                 .unwrap_or(u16::from(mode.looks_roll) * 100);
-            let increase: u16 = gains.rows[i].gains[growth.quality as usize]
+            let increase: u16 = growth_row
+                .gains
+                .by_band()
                 .into_iter()
                 .zip(attained)
-                .map(|(per_level, count)| per_level * count)
+                .map(|(per_level, count)| u16::from(per_level) * count)
                 .sum();
             let total = initial + increase;
             *whole = (total / 100) as u8;
@@ -151,6 +186,19 @@ impl PlayerConfig {
 mod tests {
     use super::*;
     use crate::game_logic::{WeaponId, npc_progression::NpcMode};
+
+    #[test]
+    fn catalog_names_uniquely_identify_saved_choices() {
+        let mut names = std::collections::HashSet::new();
+        for name in ability_archetypes() {
+            assert!(!name.trim().is_empty());
+            assert!(
+                names.insert(name.clone()),
+                "duplicate ability archetype: {name}"
+            );
+        }
+        assert!(names.contains(&AbilityChoice::default().archetype));
+    }
 
     #[test]
     fn warrior_and_brute_apply_each_quality_through_level_twenty() {
