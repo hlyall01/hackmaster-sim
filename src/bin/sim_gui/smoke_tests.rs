@@ -88,16 +88,22 @@ fn npc_mode_requires_a_blank_preset_and_updates_the_core_editor() {
         let stats = locate(out, "Stats").unwrap();
         let advances = locate(out, "Advancements").unwrap();
         let masteries = locate(out, "Weapon masteries").unwrap();
+        assert_eq!(stats.height(), advances.height());
         assert!((stats.left() - advances.left()).abs() < 1.0);
         assert!(advances.top() > locate(out, "CHA").unwrap().bottom());
         assert!(masteries.left() > advances.right());
         assert!(masteries.top() < locate(out, "STR").unwrap().top());
     };
+    let section_positions = |out: &egui::FullOutput| {
+        ["Stats", "STR", "Advancements", "Attack Tier", "Weapon masteries", "Unarmed"]
+            .map(|label| locate(out, label).unwrap_or_else(|| panic!("Missing {label}")).min)
+    };
     let click = |app: &mut SimGuiApp, pos| {
         let button = |pressed| egui::Event::PointerButton {
             pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default(),
         };
-        draw(app, vec![egui::Event::PointerMoved(pos), button(true)]);
+        draw(app, vec![egui::Event::PointerMoved(pos)]);
+        draw(app, vec![button(true)]);
         draw(app, vec![button(false)]);
         draw(app, vec![])
     };
@@ -112,14 +118,20 @@ fn npc_mode_requires_a_blank_preset_and_updates_the_core_editor() {
     let out = draw(&mut app, vec![]);
     assert!(locate(&out, "AP archetype").is_none());
     assert!(locate(&out, "Weapon skill").is_none());
+    let positions = section_positions(&out);
     let out = click(&mut app, toggle);
+    assert_eq!(section_positions(&out), positions);
     assert!(locate(&out, "AP archetype").is_some());
     check_columns(&out);
     assert!(locate(&out, "Jack").is_some());
     assert!(locate(&out, "Progression archetype").is_none());
     let out = click(&mut app, locate(&out, "Separate progression").unwrap().center());
     assert!(locate(&out, "Progression archetype").is_some());
-    let out = click(&mut app, locate(&out, "Separate progression").unwrap().center());
+    assert_eq!(section_positions(&out), positions);
+    let out = click(&mut app, locate(&out, "NPC Mode").unwrap().center());
+    assert_eq!(section_positions(&out), positions);
+    assert!(locate(&out, "Abilities archetype").is_none());
+    let out = click(&mut app, locate(&out, "NPC Mode").unwrap().center());
     assert!(locate(&out, "Progression archetype").is_none());
     let skill = locate(&out, "Weapon skill").unwrap();
     let out = click(&mut app, skill.right_center() + egui::vec2(25.0, 0.0));

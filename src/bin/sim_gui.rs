@@ -4163,23 +4163,10 @@ fn render_player_editor(
                 ui.separator();
                 ui.columns(2, |columns| {
                     let ui = &mut columns[0];
-                    if let Some(mode) = &mut player.npc_mode {
-                        let mut changed = npc_ability_choice(ui, "Abilities archetype", &mut mode.starting);
-                        let mut separate = mode.separate_progression.is_some();
-                        if ui.checkbox(&mut separate, "Separate progression")
-                            .on_hover_text("Choose level gains independently of the starting scores.").changed()
-                        {
-                            mode.separate_progression = separate.then(|| mode.starting.clone());
-                            changed = true;
-                        }
-                        if let Some(growth) = &mut mode.separate_progression {
-                            changed |= npc_ability_choice(ui, "Progression archetype", growth);
-                        }
-                        if changed {
-                            player.apply_npc_abilities(race_catalog);
-                        }
+                    if npc_ability_controls(ui, player.npc_mode.as_mut()) {
+                        player.apply_npc_abilities(race_catalog);
                     }
-                    ui.heading("Stats");
+                    ui.label("Stats");
                     for (label, base, fractional) in [
                         ("STR", &mut player.strength_base, &mut player.strength_pct),
                         ("DEX", &mut player.dex_base, &mut player.dex_pct),
@@ -4192,19 +4179,18 @@ fn render_player_editor(
                         ability_percentile_editor(ui, label, base, fractional);
                     }
                     ui.separator();
-                    if let Some(mode) = &mut player.npc_mode {
-                        let profiles = ap_archetypes().iter().map(|p| p.name.clone());
-                        if npc_choice(ui, "AP archetype", &mut mode.archetype, profiles, Clone::clone) {
-                            if let Some(progression) = mode.advancement(player.level) {
-                                player.progression = progression;
-                            }
+                    let archetype = player.npc_mode.as_mut().map(|mode| &mut mode.archetype);
+                    let profiles = ap_archetypes().iter().map(|p| p.name.clone());
+                    if npc_choice(ui, "AP archetype", archetype, profiles, Clone::clone) {
+                        if let Some(progression) = player.npc_mode.as_ref().and_then(|m| m.advancement(player.level)) {
+                            player.progression = progression;
                         }
                     }
                     render_advancements(ui, id_prefix, &mut player.progression);
-                    if let Some(mode) = &mut player.npc_mode {
-                        if npc_choice(&mut columns[1], "Weapon skill", &mut mode.weapon_skill, WeaponSkill::ALL, |s| format!("{s:?}")) {
-                            let skill = mode.weapon_skill;
-                            player.apply_weapon_skill(skill);
+                    let skill = player.npc_mode.as_mut().map(|mode| &mut mode.weapon_skill);
+                    if npc_choice(&mut columns[1], "Weapon skill", skill, WeaponSkill::ALL, |s| format!("{s:?}")) {
+                        if let Some(mode) = &player.npc_mode {
+                            player.apply_weapon_skill(mode.weapon_skill);
                         }
                     }
                     render_weapon_masteries(&mut columns[1], id_prefix, player);
@@ -5883,9 +5869,32 @@ fn ability_percentile_editor(ui: &mut egui::Ui, label: &str, base: &mut u8, perc
     });
 }
 
+fn npc_ability_controls(ui: &mut egui::Ui, mode: Option<&mut NpcMode>) -> bool {
+    // Lay out hidden rows with the same widgets so wrapping and UI scaling match.
+    ui.add_visible_ui(mode.is_some(), |ui| {
+        let mut placeholder = AbilityChoice::default();
+        let mut no_progression = None;
+        let (starting, growth) = mode.map(|m| (&mut m.starting, &mut m.separate_progression))
+            .unwrap_or((&mut placeholder, &mut no_progression));
+        let mut changed = npc_ability_choice(ui, "Abilities archetype", starting);
+        let mut separate = growth.is_some();
+        if ui.checkbox(&mut separate, "Separate progression")
+            .on_hover_text("Choose level gains independently of the starting scores.").changed()
+        {
+            *growth = separate.then(|| starting.clone());
+            changed = true;
+        }
+        let mut linked = starting.clone();
+        changed |= ui.add_visible_ui(separate, |ui| {
+            npc_ability_choice(ui, "Progression archetype", growth.as_mut().unwrap_or(&mut linked))
+        }).inner;
+        changed
+    }).inner
+}
+
 fn npc_ability_choice(ui: &mut egui::Ui, label: &str, choice: &mut AbilityChoice) -> bool {
     ui.horizontal_wrapped(|ui| {
-        let mut changed = npc_choice(ui, label, &mut choice.archetype, ability_archetypes(), Clone::clone);
+        let mut changed = npc_choice(ui, label, Some(&mut choice.archetype), ability_archetypes(), Clone::clone);
         for quality in AbilityQuality::ALL {
             changed |= ui.radio_value(&mut choice.quality, quality, format!("{quality:?}")).changed();
         }
@@ -5893,20 +5902,24 @@ fn npc_ability_choice(ui: &mut egui::Ui, label: &str, choice: &mut AbilityChoice
     }).inner
 }
 
-fn npc_choice<T: Clone + PartialEq>(
-    ui: &mut egui::Ui, label: &str, value: &mut T, options: impl IntoIterator<Item = T>, caption: impl Fn(&T) -> String,
+fn npc_choice<T: PartialEq>(
+    ui: &mut egui::Ui, label: &str, mut value: Option<&mut T>, options: impl IntoIterator<Item = T>, caption: impl Fn(&T) -> String,
 ) -> bool {
-    let before = value.clone();
-    ui.horizontal(|ui| {
-        ui.label(label);
-        egui::ComboBox::from_id_source(label).selected_text(caption(value)).show_ui(ui, |ui| {
-            for option in options {
-                let text = caption(&option);
-                ui.selectable_value(value, option, text);
-            }
-        });
-    });
-    *value != before
+    ui.add_visible_ui(value.is_some(), |ui| {
+        ui.horizontal(|ui| {
+            ui.label(label);
+            let text = value.as_deref().map(&caption).unwrap_or_default();
+            egui::ComboBox::from_id_source(label).selected_text(text).show_ui(ui, |ui| {
+                let Some(selected) = value.as_deref_mut() else { return false };
+                let mut changed = false;
+                for option in options {
+                    let text = caption(&option);
+                    changed |= ui.selectable_value(selected, option, text).changed();
+                }
+                changed
+            }).inner.unwrap_or(false)
+        }).inner
+    }).inner
 }
 
 fn render_advancements(ui: &mut egui::Ui, id_prefix: &str, progression: &mut Progression) {
@@ -5921,9 +5934,11 @@ fn render_advancements(ui: &mut egui::Ui, id_prefix: &str, progression: &mut Pro
     ] {
         ui.horizontal(|ui| tier_combo(ui, format!("{id_prefix}_{id}_tier"), label, tier, choices));
     }
-    if let Some(die) = &mut progression.initiative_die {
+    ui.add_visible_ui(progression.initiative_die.is_some(), |ui| {
+        let mut placeholder = I;
+        let die = progression.initiative_die.as_mut().unwrap_or(&mut placeholder);
         ui.horizontal(|ui| tier_combo(ui, format!("{id_prefix}_die_tier"), "Initiative Die Tier", die, &tiers[..5]));
-    }
+    });
 }
 
 fn render_weapon_masteries(ui: &mut egui::Ui, id_prefix: &str, player: &mut PlayerConfig) {
