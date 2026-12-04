@@ -4181,20 +4181,6 @@ fn render_player_editor(
                     ui.label("Level");
                     ui.add(egui::Slider::new(&mut player.level, 1..=20).step_by(1.0));
                 });
-                ui.horizontal(|ui| {
-                    ui.label("Base HP");
-                    ui.add(egui::Slider::new(&mut player.base_hp, 1..=200).step_by(1.0));
-                });
-            });
-            ui.horizontal(|ui| {
-                ui.label("Color");
-                ui.color_edit_button_srgba(player_color);
-            });
-            ui.horizontal(|ui| {
-                ui.label("Move speed (ft/s)");
-                ui.add(egui::Slider::new(&mut player.move_speed, 0.0..=40.0).step_by(5.0));
-            });
-            ui.add_enabled_ui(!npc_active, |ui| {
                 ui.separator();
                 ui.heading("Stats");
                 for (label, base, fractional) in [
@@ -4790,6 +4776,21 @@ fn render_player_editor(
             if npc_active {
                 ui.label("Disabled while NPC preset is active.");
             }
+            ui.add_enabled_ui(!npc_active, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label("Base HP");
+                    ui.add(egui::Slider::new(&mut player.base_hp, 1..=200).step_by(1.0));
+                });
+            });
+            ui.horizontal(|ui| {
+                ui.label("Color");
+                ui.color_edit_button_srgba(player_color);
+            });
+            ui.horizontal(|ui| {
+                ui.label("Move speed (ft/s)");
+                ui.add(egui::Slider::new(&mut player.move_speed, 0.0..=40.0).step_by(5.0));
+            });
+            ui.separator();
             if !race_catalog.is_empty() {
                 render_race_selector(ui, id_prefix, player, race_catalog, talent_catalog);
                 if let Some(race) = race_for_player(player, race_catalog) {
