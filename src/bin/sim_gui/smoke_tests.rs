@@ -70,6 +70,30 @@ fn empty_fighter_catalog_keeps_the_save_controls_available() {
 }
 
 #[test]
+fn archetype_and_dropdown_are_centered_on_the_frameless_badge() {
+    let ctx = egui::Context::default();
+    let mut choice = AbilityChoice::default();
+    for label in ["Abilities archetype", "Progression archetype"] {
+        let output = ctx.run(Default::default(), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| { npc_ability_choice(ui, label, &mut choice); });
+        });
+        let badge = output.shapes.iter().find_map(|s| match &s.shape {
+            egui::Shape::Path(path) if path.closed && path.points.len() == 7 => Some(Rect::from_points(&path.points)),
+            _ => None,
+        }).unwrap();
+        for text in [label, "Jack"] {
+            let center_y = output.shapes.iter().find_map(|s| match &s.shape {
+                egui::Shape::Text(t) if t.galley.text() == text => Some(t.pos.y + 0.5 * t.galley.size().y),
+                _ => None,
+            }).unwrap();
+            assert!((center_y - badge.center().y).abs() <= 1.0, "{text}: {center_y} vs {:?}", badge.center());
+        }
+        assert!(!output.shapes.iter().any(|s| matches!(&s.shape,
+            egui::Shape::Rect(r) if r.rect.contains(badge.center()) && r.rect.width() <= NPC_BADGE_SIZE.x + 2.0)));
+    }
+}
+
+#[test]
 fn npc_quality_badge_cycles_in_place_and_explains_the_next_click() {
     let ctx = egui::Context::default();
     ctx.style_mut(|s| s.interaction.tooltip_delay = 0.0);
@@ -78,7 +102,7 @@ fn npc_quality_badge_cycles_in_place_and_explains_the_next_click() {
         let mut rect = Rect::NOTHING;
         let out = ctx.run(egui::RawInput { events, ..Default::default() }, |ctx| {
             egui::CentralPanel::default().show(ctx, |ui| {
-                rect = npc_quality_button(ui, "Abilities archetype", &mut quality).rect;
+                rect = npc_quality_badge(ui, "Abilities archetype", &mut quality).rect;
             });
         });
         (out, rect, quality)

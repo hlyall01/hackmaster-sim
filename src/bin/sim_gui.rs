@@ -5892,20 +5892,24 @@ fn npc_ability_controls(ui: &mut egui::Ui, mode: Option<&mut NpcMode>) -> bool {
     }).inner
 }
 
+const NPC_BADGE_SIZE: egui::Vec2 = egui::vec2(30.0, 24.0);
+
 fn npc_ability_choice(ui: &mut egui::Ui, label: &str, choice: &mut AbilityChoice) -> bool {
-    ui.horizontal_wrapped(|ui| {
+    let size = egui::vec2(ui.available_width(), ui.spacing().interact_size.y.max(NPC_BADGE_SIZE.y));
+    let layout = egui::Layout::left_to_right(egui::Align::Center).with_main_wrap(true);
+    ui.allocate_ui_with_layout(size, layout, |ui| {
         let mut changed = npc_choice(ui, label, Some(&mut choice.archetype), ability_archetypes(), Clone::clone);
-        changed |= npc_quality_button(ui, label, &mut choice.quality).changed();
+        changed |= npc_quality_badge(ui, label, &mut choice.quality).changed();
         changed
     }).inner
 }
 
-fn npc_quality_button(
+fn npc_quality_badge(
     ui: &mut egui::Ui,
     label: &str,
     quality: &mut AbilityQuality,
 ) -> egui::Response {
-    let mut response = ui.add(egui::Button::new("").min_size(egui::vec2(30.0, 24.0)));
+    let (rect, mut response) = ui.allocate_exact_size(NPC_BADGE_SIZE, egui::Sense::click());
     if response.clicked() {
         *quality = quality.next();
         response.mark_changed();
@@ -5916,7 +5920,7 @@ fn npc_quality_button(
         AbilityQuality::Elite => Color32::from_rgb(194, 218, 240),
         AbilityQuality::Heroic => Color32::from_rgb(255, 213, 112),
     };
-    let center = response.rect.center();
+    let center = rect.center();
     let point = |x, y| center + egui::vec2(x, y);
     let shield = vec![
         point(-8.0, -8.0),
@@ -5931,7 +5935,7 @@ fn npc_quality_button(
     painter.add(egui::Shape::convex_polygon(
         shield,
         Color32::from_rgb(43, 43, 47),
-        egui::Stroke::new(1.3, metal),
+        egui::Stroke::new(if response.hovered() || response.has_focus() { 2.0 } else { 1.3 }, metal),
     ));
     let stroke = egui::Stroke::new(1.7, metal);
     let chevron = |y: f32| {
@@ -5969,8 +5973,7 @@ fn npc_quality_button(
         "{label} quality: {quality:?}. Click for {:?}.",
         quality.next()
     );
-    ui.ctx()
-        .accesskit_node_builder(response.id, |node| node.set_name(hint.clone()));
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, &hint));
     response
         .on_hover_cursor(egui::CursorIcon::PointingHand)
         .on_hover_text(hint)
