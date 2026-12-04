@@ -4196,6 +4196,7 @@ fn render_player_editor(
             });
             ui.add_enabled_ui(!npc_active, |ui| {
                 ui.columns(2, |columns| {
+                    columns[0].label("Advancements");
                     columns[0].horizontal(|ui| {
                         tier_combo(
                             ui,
