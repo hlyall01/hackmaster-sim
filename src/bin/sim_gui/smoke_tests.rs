@@ -121,7 +121,7 @@ fn npc_mode_requires_a_blank_preset_and_updates_the_core_editor() {
     let positions = section_positions(&out);
     let out = click(&mut app, toggle);
     assert_eq!(section_positions(&out), positions);
-    assert!(locate(&out, "AP archetype").is_some());
+    assert!(locate(&out, "Abilities archetype").unwrap().top() > locate(&out, "CHA").unwrap().bottom());
     check_columns(&out);
     assert!(locate(&out, "Jack").is_some());
     assert!(locate(&out, "Progression archetype").is_none());
@@ -133,6 +133,14 @@ fn npc_mode_requires_a_blank_preset_and_updates_the_core_editor() {
     assert!(locate(&out, "Abilities archetype").is_none());
     let out = click(&mut app, locate(&out, "NPC Mode").unwrap().center());
     assert!(locate(&out, "Progression archetype").is_none());
+    // The selectors follow the tables and may be below the initial viewport.
+    let inside = locate(&out, "STR").unwrap().center();
+    draw(&mut app, vec![egui::Event::PointerMoved(inside), egui::Event::Scroll(egui::vec2(0.0, -600.0))]);
+    for _ in 0..25 { draw(&mut app, vec![]); }
+    let out = draw(&mut app, vec![]);
+    for (control, last_row) in [("AP archetype", "Initiative Die Tier"), ("Weapon skill", "Shields")] {
+        assert!(locate(&out, control).unwrap().top() > locate(&out, last_row).unwrap().bottom());
+    }
     let skill = locate(&out, "Weapon skill").unwrap();
     let out = click(&mut app, skill.right_center() + egui::vec2(25.0, 0.0));
     let out = click(&mut app, locate(&out, "High").unwrap().center());

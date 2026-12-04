@@ -4163,9 +4163,6 @@ fn render_player_editor(
                 ui.separator();
                 ui.columns(2, |columns| {
                     let ui = &mut columns[0];
-                    if npc_ability_controls(ui, player.npc_mode.as_mut()) {
-                        player.apply_npc_abilities(race_catalog);
-                    }
                     ui.label("Stats");
                     for (label, base, fractional) in [
                         ("STR", &mut player.strength_base, &mut player.strength_pct),
@@ -4178,7 +4175,11 @@ fn render_player_editor(
                     ] {
                         ability_percentile_editor(ui, label, base, fractional);
                     }
+                    if npc_ability_controls(ui, player.npc_mode.as_mut()) {
+                        player.apply_npc_abilities(race_catalog);
+                    }
                     ui.separator();
+                    render_advancements(ui, id_prefix, &mut player.progression);
                     let archetype = player.npc_mode.as_mut().map(|mode| &mut mode.archetype);
                     let profiles = ap_archetypes().iter().map(|p| p.name.clone());
                     if npc_choice(ui, "AP archetype", archetype, profiles, Clone::clone) {
@@ -4186,14 +4187,13 @@ fn render_player_editor(
                             player.progression = progression;
                         }
                     }
-                    render_advancements(ui, id_prefix, &mut player.progression);
+                    render_weapon_masteries(&mut columns[1], id_prefix, player);
                     let skill = player.npc_mode.as_mut().map(|mode| &mut mode.weapon_skill);
                     if npc_choice(&mut columns[1], "Weapon skill", skill, WeaponSkill::ALL, |s| format!("{s:?}")) {
                         if let Some(mode) = &player.npc_mode {
                             player.apply_weapon_skill(mode.weapon_skill);
                         }
                     }
-                    render_weapon_masteries(&mut columns[1], id_prefix, player);
                 });
             });
         }
