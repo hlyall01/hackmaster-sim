@@ -19,7 +19,7 @@ impl Default for NpcMode {
         let mut rng = rand::thread_rng();
         Self {
             archetype: "Fighter".into(),
-            weapon_skill: WeaponSkill::None,
+            weapon_skill: WeaponSkill::default(),
             starting: AbilityChoice::default(),
             separate_progression: None,
             looks_roll: (0..3).map(|_| rng.gen_range(1u8..=6)).sum(),
@@ -29,9 +29,9 @@ impl Default for NpcMode {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum WeaponSkill {
-    #[default]
     None,
     Min,
+    #[default]
     Low,
     Med,
     High,

@@ -171,11 +171,14 @@ fn npc_mode_requires_a_blank_preset_and_updates_the_core_editor() {
     click(&mut app, toggle);
     assert!(app.players[0].npc_mode.is_none());
     app.players[0].fighter_preset = None;
+    app.players[0].level = 10;
     let out = draw(&mut app, vec![]);
     assert!(locate(&out, "AP archetype").is_none());
     assert!(locate(&out, "Weapon skill").is_none());
     let positions = section_positions(&out);
     let out = click(&mut app, toggle);
+    assert_eq!(app.players[0].npc_mode.as_ref().unwrap().weapon_skill, WeaponSkill::Low);
+    assert_eq!(app.players[0].mastery(WeaponGroup::Spears).attack, 3);
     assert_eq!(section_positions(&out), positions);
     assert!(locate(&out, "Abilities archetype").unwrap().top() > locate(&out, "CHA").unwrap().bottom());
     check_columns(&out);
