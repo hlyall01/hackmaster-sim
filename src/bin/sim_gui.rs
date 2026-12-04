@@ -5895,11 +5895,85 @@ fn npc_ability_controls(ui: &mut egui::Ui, mode: Option<&mut NpcMode>) -> bool {
 fn npc_ability_choice(ui: &mut egui::Ui, label: &str, choice: &mut AbilityChoice) -> bool {
     ui.horizontal_wrapped(|ui| {
         let mut changed = npc_choice(ui, label, Some(&mut choice.archetype), ability_archetypes(), Clone::clone);
-        for quality in AbilityQuality::ALL {
-            changed |= ui.radio_value(&mut choice.quality, quality, format!("{quality:?}")).changed();
-        }
+        changed |= npc_quality_button(ui, label, &mut choice.quality).changed();
         changed
     }).inner
+}
+
+fn npc_quality_button(
+    ui: &mut egui::Ui,
+    label: &str,
+    quality: &mut AbilityQuality,
+) -> egui::Response {
+    let mut response = ui.add(egui::Button::new("").min_size(egui::vec2(30.0, 24.0)));
+    if response.clicked() {
+        *quality = quality.next();
+        response.mark_changed();
+    }
+
+    let metal = match quality {
+        AbilityQuality::Normal => Color32::from_rgb(214, 152, 103),
+        AbilityQuality::Elite => Color32::from_rgb(194, 218, 240),
+        AbilityQuality::Heroic => Color32::from_rgb(255, 213, 112),
+    };
+    let center = response.rect.center();
+    let point = |x, y| center + egui::vec2(x, y);
+    let shield = vec![
+        point(-8.0, -8.0),
+        point(8.0, -8.0),
+        point(7.0, 2.0),
+        point(4.0, 6.0),
+        point(0.0, 9.0),
+        point(-4.0, 6.0),
+        point(-7.0, 2.0),
+    ];
+    let painter = ui.painter();
+    painter.add(egui::Shape::convex_polygon(
+        shield,
+        Color32::from_rgb(43, 43, 47),
+        egui::Stroke::new(1.3, metal),
+    ));
+    let stroke = egui::Stroke::new(1.7, metal);
+    let chevron = |y: f32| {
+        painter.add(egui::Shape::line(
+            vec![
+                point(-4.5, y + 2.0),
+                point(0.0, y - 1.0),
+                point(4.5, y + 2.0),
+            ],
+            stroke,
+        ));
+    };
+    match quality {
+        AbilityQuality::Normal => chevron(0.0),
+        AbilityQuality::Elite => {
+            chevron(-3.0);
+            chevron(1.5);
+        }
+        AbilityQuality::Heroic => {
+            let crown = vec![
+                point(-5.0, -3.5),
+                point(-2.5, -1.0),
+                point(0.0, -5.0),
+                point(2.5, -1.0),
+                point(5.0, -3.5),
+                point(3.5, 2.0),
+                point(-3.5, 2.0),
+            ];
+            painter.add(egui::Shape::closed_line(crown, stroke));
+            painter.line_segment([point(-3.0, 4.3), point(3.0, 4.3)], stroke);
+        }
+    }
+
+    let hint = format!(
+        "{label} quality: {quality:?}. Click for {:?}.",
+        quality.next()
+    );
+    ui.ctx()
+        .accesskit_node_builder(response.id, |node| node.set_name(hint.clone()));
+    response
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text(hint)
 }
 
 fn npc_choice<T: PartialEq>(

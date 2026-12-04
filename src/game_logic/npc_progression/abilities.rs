@@ -12,6 +12,14 @@ pub enum AbilityQuality {
 
 impl AbilityQuality {
     pub const ALL: [Self; 3] = [Self::Normal, Self::Elite, Self::Heroic];
+
+    pub fn next(self) -> Self {
+        match self {
+            Self::Normal => Self::Elite,
+            Self::Elite => Self::Heroic,
+            Self::Heroic => Self::Normal,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

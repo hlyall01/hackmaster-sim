@@ -70,6 +70,38 @@ fn empty_fighter_catalog_keeps_the_save_controls_available() {
 }
 
 #[test]
+fn npc_quality_badge_cycles_in_place_and_explains_the_next_click() {
+    let ctx = egui::Context::default();
+    ctx.style_mut(|s| s.interaction.tooltip_delay = 0.0);
+    let mut quality = AbilityQuality::Normal;
+    let mut draw = |events| {
+        let mut rect = Rect::NOTHING;
+        let out = ctx.run(egui::RawInput { events, ..Default::default() }, |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                rect = npc_quality_button(ui, "Abilities archetype", &mut quality).rect;
+            });
+        });
+        (out, rect, quality)
+    };
+    let (_, rect, _) = draw(vec![]);
+    let pos = rect.center();
+    for expected in [AbilityQuality::Normal, AbilityQuality::Elite, AbilityQuality::Heroic] {
+        draw(vec![egui::Event::PointerMoved(pos)]);
+        let (out, current_rect, current) = draw(vec![]);
+        assert_eq!((current_rect, current), (rect, expected));
+        let hint = format!("Abilities archetype quality: {expected:?}. Click for {:?}.", expected.next());
+        assert!(out.shapes.iter().any(|shape| matches!(&shape.shape,
+            egui::Shape::Text(t) if t.galley.text() == hint)));
+        for pressed in [true, false] {
+            draw(vec![egui::Event::PointerButton {
+                pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default(),
+            }]);
+        }
+    }
+    assert_eq!(quality, AbilityQuality::Normal);
+}
+
+#[test]
 fn npc_mode_requires_a_blank_preset_and_updates_the_core_editor() {
     let mut app = SimGuiApp::new();
     app.show_player_editor = [true, false];
