@@ -436,7 +436,6 @@ struct AttackProfile {
     ideal_self_damage: i32,
     armor_penetration: i32,
     use_jab: bool,
-    uses_projectiles: bool,
     damage_penalty: i32,
 }
 
@@ -452,7 +451,7 @@ fn attack_profile_for_slot(attacker: &Combatant, slot: WeaponSlot) -> Option<Att
                     TWELVE_PATHS_DAMAGE_PENALTY
                 } else { 0 },
                 armor_penetration: p.penetration, use_jab: weapon.use_jab,
-                uses_projectiles: weapon.uses_projectiles, damage_penalty: 0,
+                damage_penalty: 0,
             });
         }
     }
@@ -477,7 +476,6 @@ fn attack_profile_for_slot(attacker: &Combatant, slot: WeaponSlot) -> Option<Att
                 attacker.sheet.offense.weapon.armor_penetration,
             ),
             use_jab: attacker.sheet.offense.weapon.use_jab,
-            uses_projectiles: attacker.sheet.offense.weapon.uses_projectiles,
             damage_penalty: 0,
         }),
         WeaponSlot::Secondary => {
@@ -497,7 +495,6 @@ fn attack_profile_for_slot(attacker: &Combatant, slot: WeaponSlot) -> Option<Att
                         offhand.weapon.armor_penetration,
                     ),
                     use_jab: offhand.weapon.use_jab,
-                    uses_projectiles: offhand.weapon.uses_projectiles,
                     damage_penalty: if attacker.combat_flag_active(StatIdI32::FlagLeftHandOfEvoniaStyle)
                     {
                         0
@@ -594,7 +591,11 @@ fn standard_attack_bonus(combatant: &Combatant, profile: &AttackProfile) -> i32 
 }
 
 fn attack_damage_bonus(profile: &AttackProfile, is_ranged: bool) -> i32 {
-    if is_ranged && profile.uses_projectiles { profile.ideal_self_damage } else { profile.strength_damage }
+    if is_ranged && profile.weapon.uses_projectiles {
+        profile.weapon.material_damage_bonus + profile.ideal_self_damage
+    } else {
+        profile.strength_damage
+    }
 }
 
 pub(crate) fn preview_damage_bonus(combatant: &Combatant, slot: WeaponSlot, is_ranged: bool) -> i32 {

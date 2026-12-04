@@ -153,6 +153,32 @@ export async function captureScenes(page, shot) {
   await primary(legacy?503:393, 'Derived');
   await capture('impaler-distance', 'Kanian Impaler · knock-back distance', {x:editor.x, y:editor.y+395, width:615, height:90});
 
+  await page.route('**/api/roster/party', async route => {
+    const document = await page.evaluate(() => window.uiReleaseCharacter);
+    Object.assign(document.player, {
+      name: 'Archer', weapon_id: 'Longbow', weapon_material_tier: 5, projectile_material_tier: 5,
+      offhand_weapon_id: null, ranged_weapon_setup: null, talents: [], default_weapon_style_ids: [],
+      proficiencies: ['Longbow'],
+    });
+    await route.fulfill({json: {id: 'party', name: 'Archer', is_owner: 0, can_edit: 0, version: 1, document}});
+  });
+  await page.evaluate(() => window.hackmasterCloud.action(0, 'load', 'party'));
+  await page.waitForFunction(() => {
+    const player = window.uiReleaseCharacter?.player;
+    return player?.name === 'Archer' && player.weapon_id === 'Longbow' &&
+      player.weapon_material_tier === 5 && player.projectile_material_tier === 5;
+  });
+  await primary(legacy?503:393, 'Derived');
+  await capture('bow-material-damage', '+5 longbow and arrow · sheet damage',
+    {x:editor.x, y:editor.y+225, width:400, height:85});
+  if (legacy) await primary(238, 'Macros');
+  else {
+    await primary(445, 'Tools');
+    await secondary(32, 'Macros');
+  }
+  await capture('bow-material-macro', '+5 longbow and arrow · Roll20 macro',
+    {x:editor.x, y:editor.y+93, width:615, height:135});
+
   await page.goto('https://feature.sim-gui.com/');
   await page.locator('#request-submit:enabled').waitFor();
   await capture('requests', 'Feature requests');

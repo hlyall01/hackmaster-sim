@@ -5827,6 +5827,7 @@ fn build_combatant_profile(
                             has_weapon: true,
                             defense_bonus_always: offhand_preset.defense_bonus_always,
                             uses_projectiles: offhand_uses_projectiles,
+                            material_damage_bonus,
                             is_small_weapon: offhand_is_small,
                             is_unarmed: offhand_is_unarmed,
                             hacking_or_piercing: offhand_preset.hacking_or_piercing,
@@ -6119,6 +6120,7 @@ fn build_combatant_profile(
                 has_weapon,
                 defense_bonus_always: weapon_defense_always,
                 uses_projectiles: primary_uses_projectiles,
+                material_damage_bonus,
                 is_small_weapon,
                 is_unarmed: is_unarmed_weapon,
                 hacking_or_piercing: weapon_preset.hacking_or_piercing
@@ -6276,7 +6278,7 @@ fn build_combatant_profile(
     attack_breakdown.result = sim::combat::preview_attack_bonus(&combatant, sim::WeaponSlot::Primary).to_string();
     if primary_is_ranged && combatant.sheet.offense.weapon.uses_projectiles {
         damage_breakdown.lines.clear();
-        damage_breakdown.add_i32(0, "Projectile attack uses its weapon damage expression");
+        damage_breakdown.add_i32(material_damage_bonus, "Weapon/projectile material");
     }
     damage_breakdown.add_i32(combatant.ideal_self_bonuses().damage, "Ideal Self (while completely uninjured)");
     damage_breakdown.result = sim::combat::preview_damage_bonus(&combatant, sim::WeaponSlot::Primary, primary_is_ranged).to_string();
@@ -8138,6 +8140,51 @@ mod tests {
     fn material_bonuses_melee_use_weapon_tier() {
         let (attack, damage) = material_bonuses(2, 4, false, false);
         assert_eq!((attack, damage), (2, 2));
+    }
+
+    #[test]
+    fn bow_materials_reach_combat_sheet_and_roll20() {
+        use crate::core::sim::test_support::resolve_basic_attack;
+        use crate::core::rng::SimRng;
+
+        let (weapons, armor, shields) = sample_catalogs();
+        let npcs = sample_npc_presets();
+        let talents = sample_talents();
+        let longbow = weapon_id_matching(&weapons, |weapon| weapon.name == "Longbow");
+        let mut player = PlayerConfig::new("Archer", longbow);
+        player.misc_modifiers.attack_bonus = 40;
+        let resolve = |config: &PlayerConfig| {
+            resolve_player_stats(config, &weapons, &armor, &shields, &npcs, &talents)
+        };
+        let base = resolve(&player);
+        let target = Combatant::default();
+        let macros = roll_macros::MacroState::default();
+        let base_macro = macros.preview(&base.combatant, &target).unwrap();
+        for (bow, arrow) in [(0, 0), (5, 0), (0, 5), (5, 5)] {
+            player.weapon_material_tier = bow;
+            player.projectile_material_tier = arrow;
+            let resolved = resolve(&player);
+            let expected_damage = bow + arrow;
+            let roll = &resolved.summary.roll;
+            assert_eq!(roll.attack_bonus, base.summary.roll.attack_bonus + arrow);
+            assert_eq!(roll.strength_damage, expected_damage);
+            assert_eq!(roll.damage_breakdown.result, expected_damage.to_string());
+            assert_eq!(roll.damage_breakdown.lines.iter()
+                .find(|line| line.source == "Weapon/projectile material")
+                .and_then(|line| line.numeric_amount),
+                (expected_damage != 0).then_some(f64::from(expected_damage)));
+
+            let preview = macros.preview(&resolved.combatant, &target).unwrap();
+            assert_eq!(preview.attack_bonus, base_macro.attack_bonus + arrow);
+            let suffix = if expected_damage == 0 { String::new() } else { format!("+{expected_damage}") };
+            assert_eq!(preview.damage, base_macro.damage.replace("]]", &format!("{suffix}]]")));
+
+            let mut fighters = [resolved.combatant, target.clone()];
+            let shot = resolve_basic_attack(&mut fighters, 0, 1, 0, true, 40.0, 0.0, &mut SimRng::from_seed(7));
+            assert_eq!(shot.roll.attack_bonus, roll.attack_bonus);
+            let damage = shot.damage_breakdown.expect("ordinary longbow hit");
+            assert_eq!(damage.raw_damage, damage.rolled_damage + expected_damage);
+        }
     }
 
     #[test]
