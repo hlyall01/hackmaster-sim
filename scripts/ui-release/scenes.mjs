@@ -86,9 +86,12 @@ export async function captureScenes(page, shot) {
   await page.waitForFunction(() => document.querySelector('#loading')?.hidden && window.uiReleaseCharacter);
   await click(193, 69);
   await capture('guest', 'Guest character editor', editor);
-  await click(425,118);
-  await click(368,162);
-  await page.waitForFunction(() => window.uiReleaseCharacter?.player.name === 'New Fighter');
+  // Loading and detaching the fixture opens the editor with Fighter preset set to None.
+  await page.evaluate(() => window.hackmasterCloud.action(0, 'load', 'party'));
+  await page.waitForFunction(() => JSON.parse(window.hackmasterCloud.snapshot(0)).loaded_id === 'party');
+  await page.evaluate(() => window.hackmasterCloud.action(0, 'detach', ''));
+  await page.waitForFunction(() => !JSON.parse(window.hackmasterCloud.snapshot(0)).loaded_id);
+  await wait(400);
   await click(530,118);
   const npc = await page.evaluate(() => !!window.uiReleaseCharacter?.player.progression.initiative_die);
   // Older releases show the equivalent blank fighter for these new controls.
