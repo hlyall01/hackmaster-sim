@@ -260,6 +260,7 @@ mod tests {
         p.move_speed = 20.0;
         p.proficiencies = vec!["Halberd".into(), "Shortbow".into()];
         p.talents = vec![TalentSelection {
+            ignore_level_requirement: false,
             id: "armeroci_pole".into(),
             rank: 1,
             weapon: None,
@@ -267,6 +268,7 @@ mod tests {
         p.default_weapon_style_ids = Some(vec!["armeroci_pole".into()]);
         if grave {
             p.talents.push(TalentSelection {
+                ignore_level_requirement: false,
                 id: "gravesend".into(),
                 rank: 1,
                 weapon: None,

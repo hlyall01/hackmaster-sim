@@ -90,6 +90,7 @@ fn rogue(level: u8, weapon_name: &str) -> Combatant {
     p.intelligence = 12;
     p.proficiencies.push("Dagger".into());
     p.talents.push(TalentSelection {
+        ignore_level_requirement: false,
         id: "assassination".into(),
         rank: 1,
         weapon: None,

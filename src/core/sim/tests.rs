@@ -69,7 +69,7 @@ fn rohavalan_normal_and_jab_close_hits_match_simulation_and_macros() {
             player.mastery_mut(weapons.get(id).unwrap().group).damage = 4;
             player.default_weapon_style_ids = Some(vec!["rohavalan_bridge".into()]);
             for talent in ["rohavalan_bridge", "power_attack"] {
-                player.talents.push(TalentSelection {id:talent.into(), rank:1, weapon:None});
+                player.talents.push(TalentSelection {ignore_level_requirement: false, id:talent.into(), rank:1, weapon:None});
             }
             let mut session = MacroSession::default();
             session.set_jab(jab);
@@ -483,6 +483,7 @@ fn arthur_with_curse_of_axe_bulk_sim_does_not_panic() {
         &race_catalog,
     );
     arthur.talents.push(TalentSelection {
+        ignore_level_requirement: false,
         id: "curse_of_axe".to_string(),
         rank: 1,
         weapon: None,
@@ -790,81 +791,97 @@ fn volfango_hardcoded_player(
     ];
     player.talents = vec![
         TalentSelection {
+            ignore_level_requirement: false,
             id: "dodge".to_string(),
             rank: 1,
             weapon: None,
         },
         TalentSelection {
+            ignore_level_requirement: false,
             id: "deceptive_defender".to_string(),
             rank: 1,
             weapon: None,
         },
         TalentSelection {
+            ignore_level_requirement: false,
             id: "precision_combatant".to_string(),
             rank: 1,
             weapon: None,
         },
         TalentSelection {
+            ignore_level_requirement: false,
             id: "combat_expertise".to_string(),
             rank: 1,
             weapon: None,
         },
         TalentSelection {
+            ignore_level_requirement: false,
             id: "defense_bonus_weapon".to_string(),
             rank: 1,
             weapon: Some("Short sword".to_string()),
         },
         TalentSelection {
+            ignore_level_requirement: false,
             id: "swift".to_string(),
             rank: 1,
             weapon: Some("Short sword".to_string()),
         },
         TalentSelection {
+            ignore_level_requirement: false,
             id: "damage_bonus_weapon".to_string(),
             rank: 1,
             weapon: Some("Short sword".to_string()),
         },
         TalentSelection {
+            ignore_level_requirement: false,
             id: "light_armor_optimization".to_string(),
             rank: 1,
             weapon: None,
         },
         TalentSelection {
+            ignore_level_requirement: false,
             id: "shield_of_blades".to_string(),
             rank: 1,
             weapon: None,
         },
         TalentSelection {
+            ignore_level_requirement: false,
             id: "improved_awareness".to_string(),
             rank: 1,
             weapon: None,
         },
         TalentSelection {
+            ignore_level_requirement: false,
             id: "backstab".to_string(),
             rank: 1,
             weapon: None,
         },
         TalentSelection {
+            ignore_level_requirement: false,
             id: "devious".to_string(),
             rank: 1,
             weapon: None,
         },
         TalentSelection {
+            ignore_level_requirement: false,
             id: "hide_in_shadows".to_string(),
             rank: 1,
             weapon: None,
         },
         TalentSelection {
+            ignore_level_requirement: false,
             id: "rearward_strike".to_string(),
             rank: 1,
             weapon: None,
         },
         TalentSelection {
+            ignore_level_requirement: false,
             id: "contender".to_string(),
             rank: 1,
             weapon: None,
         },
         TalentSelection {
+            ignore_level_requirement: false,
             id: "duelist".to_string(),
             rank: 1,
             weapon: None,
@@ -900,11 +917,13 @@ fn configure_volfango_mode(player: &mut game_logic::PlayerConfig, mode: Volfango
             player.offensive_dualwielding = true;
             player.offhand_weapon_id = Some(player.weapon_id);
             player.talents.push(TalentSelection {
+                ignore_level_requirement: false,
                 id: "two_weapon_fighting".to_string(),
                 rank: 1,
                 weapon: None,
             });
             player.talents.push(TalentSelection {
+                ignore_level_requirement: false,
                 id: "improved_two_weapon_fighting".to_string(),
                 rank: 1,
                 weapon: None,
@@ -915,16 +934,19 @@ fn configure_volfango_mode(player: &mut game_logic::PlayerConfig, mode: Volfango
             player.offensive_dualwielding = true;
             player.offhand_weapon_id = Some(player.weapon_id);
             player.talents.push(TalentSelection {
+                ignore_level_requirement: false,
                 id: "two_weapon_fighting".to_string(),
                 rank: 1,
                 weapon: None,
             });
             player.talents.push(TalentSelection {
+                ignore_level_requirement: false,
                 id: "improved_two_weapon_fighting".to_string(),
                 rank: 1,
                 weapon: None,
             });
             player.talents.push(TalentSelection {
+                ignore_level_requirement: false,
                 id: "greater_two_weapon_fighting".to_string(),
                 rank: 1,
                 weapon: None,
@@ -1318,6 +1340,7 @@ fn volfango_offhand_damage_penalty_requires_two_weapon_fighting_talent() {
     let mut with_twf = fixture;
     configure_volfango_mode(&mut with_twf, VolfangoMode::OffensiveTwf);
     with_twf.talents.push(TalentSelection {
+        ignore_level_requirement: false,
         id: "two_weapon_fighting".to_string(),
         rank: 1,
         weapon: None,
@@ -7688,7 +7711,7 @@ fn longbow_missile_caster_does_not_stop_melee_pursuit() {
     arthur.weapon_id = find_weapon_id_by_name(&weapons, "Longbow").unwrap();
     arthur.talents.extend(talents.entries().iter().filter_map(|talent| {
         talent.effects.iter().any(|effect| matches!(effect, TalentEffect::MagicTalent { .. }))
-            .then(|| TalentSelection { id: talent.id.clone(), rank: talent.max_rank, weapon: None })
+            .then(|| TalentSelection { ignore_level_requirement: false, id: talent.id.clone(), rank: talent.max_rank, weapon: None })
     }));
     arthur.magic.learn_spell("missile");
     let volfango = player_config_from_preset(

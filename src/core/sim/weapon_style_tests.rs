@@ -35,6 +35,7 @@ fn fixture(
         .map(str::to_string)
         .collect();
     player.talents.push(TalentSelection {
+        ignore_level_requirement: false,
         id: style.into(),
         rank: 1,
         weapon: None,
@@ -334,12 +335,14 @@ fn reaper_critical_thresholds_require_the_matching_critical_talents() {
             p.dex_base = 14;
             if let Some(id) = talent {
                 p.talents.push(TalentSelection {
+                    ignore_level_requirement: false,
                     id: "improved_critical".into(),
                     rank: 1,
                     weapon: Some("Axes".into()),
                 });
                 if id == "critical_mastery" {
                     p.talents.push(TalentSelection {
+                        ignore_level_requirement: false,
                         id: id.into(),
                         rank: 1,
                         weapon: Some("Axes".into()),
@@ -587,6 +590,7 @@ fn reaper_expanded_critical_range_still_requires_a_hit() {
         p.strength_base = 14;
         p.dex_base = 14;
         p.talents.push(TalentSelection {
+            ignore_level_requirement: false,
             id: "improved_critical".into(),
             rank: 1,
             weapon: Some("Axes".into()),

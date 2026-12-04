@@ -1637,7 +1637,7 @@ pub fn evaluate_talent_requirements(
                 if !context.average_artistry_painting { failures.push(TalentRequirementFailure::AverageArtistryPainting); }
             }
             TalentRequirement::MinLevel { level } => {
-                if context.level < *level {
+                if context.level < *level && !spec_selection.is_some_and(|s| s.ignore_level_requirement) {
                     failures.push(TalentRequirementFailure::MinLevel {
                         required: *level,
                         current: context.level,
@@ -6609,6 +6609,7 @@ mod tests {
         let npcs = NpcPresetCatalog::new(Vec::new());
         let mut player = PlayerConfig::new("Mage", weapons.first_id().unwrap());
         let selection = |id: &str, rank| TalentSelection {
+            ignore_level_requirement: false,
             id: id.into(),
             rank,
             weapon: None,
@@ -6653,6 +6654,7 @@ mod tests {
             current: 450,
         });
         player.talents.push(TalentSelection {
+            ignore_level_requirement: false,
             id: "combat_casting".into(),
             rank: 1,
             weapon: None,
@@ -7034,6 +7036,7 @@ mod tests {
 
     fn add_talent(player: &mut PlayerConfig, id: &str, weapon: Option<String>) {
         player.talents.push(TalentSelection {
+            ignore_level_requirement: false,
             id: id.to_string(),
             rank: 1,
             weapon,
@@ -7719,6 +7722,7 @@ mod tests {
             existing.rank = existing.rank.max(desired_rank);
         } else {
             player.talents.push(TalentSelection {
+                ignore_level_requirement: false,
                 id: talent_id.to_string(),
                 rank: desired_rank,
                 weapon,
@@ -7963,6 +7967,7 @@ mod tests {
             charisma: 10,
         };
         let selections = vec![TalentSelection {
+            ignore_level_requirement: false,
             id: "prereq".to_string(),
             rank: 1,
             weapon: None,
@@ -8022,11 +8027,13 @@ mod tests {
             stats: &stats,
             talents: &[
                 TalentSelection {
+                    ignore_level_requirement: false,
                     id: "weapon_focus".to_string(),
                     rank: 1,
                     weapon: Some("Axes".to_string()),
                 },
                 TalentSelection {
+                    ignore_level_requirement: false,
                     id: "weapon_specialization".to_string(),
                     rank: 1,
                     weapon: Some("Polearms".to_string()),
@@ -8081,11 +8088,13 @@ mod tests {
             stats: &stats,
             talents: &[
                 TalentSelection {
+                    ignore_level_requirement: false,
                     id: "weapon_focus".to_string(),
                     rank: 1,
                     weapon: Some("Axes".to_string()),
                 },
                 TalentSelection {
+                    ignore_level_requirement: false,
                     id: "weapon_specialization".to_string(),
                     rank: 1,
                     weapon: Some("Axes".to_string()),
@@ -8288,11 +8297,13 @@ mod tests {
         player.defensive_dualwielding = true;
         player.talents = vec![
             TalentSelection {
+                ignore_level_requirement: false,
                 id: "defense_bonus_weapon".to_string(),
                 rank: 1,
                 weapon: Some(weapon_name),
             },
             TalentSelection {
+                ignore_level_requirement: false,
                 id: "dodge".to_string(),
                 rank: 1,
                 weapon: None,
@@ -8895,6 +8906,7 @@ mod tests {
         let summary = player_summary(&player, &weapons, &armor, &shields, &talents);
         let mut baseline = player.clone();
         baseline.talents = vec![TalentSelection {
+            ignore_level_requirement: false,
             id: "armor_focus".to_string(),
             rank: 1,
             weapon: None,
@@ -8922,11 +8934,13 @@ mod tests {
         let mut baseline = player.clone();
         baseline.talents = vec![
             TalentSelection {
+                ignore_level_requirement: false,
                 id: "armor_focus".to_string(),
                 rank: 1,
                 weapon: None,
             },
             TalentSelection {
+                ignore_level_requirement: false,
                 id: "armor_specialization".to_string(),
                 rank: 1,
                 weapon: None,
@@ -10289,11 +10303,13 @@ mod tests {
         player.shield_id = shield_id;
         player.talents = vec![
             TalentSelection {
+                ignore_level_requirement: false,
                 id: "style_one".to_string(),
                 rank: 1,
                 weapon: None,
             },
             TalentSelection {
+                ignore_level_requirement: false,
                 id: "style_two".to_string(),
                 rank: 1,
                 weapon: None,
@@ -11034,6 +11050,30 @@ mod tests {
     }
 
     #[test]
+    fn force_added_unbreakable_ignores_level_and_keeps_other_requirements() {
+        let (weapons, armor, shields) = sample_catalogs();
+        let talents = sample_talents();
+        let npcs = sample_npc_presets();
+        let mut player = base_player(weapons.first_id().unwrap());
+        player.level = 1;
+        let natural_dr = |player: &PlayerConfig| {
+            build_combatant(player, &weapons, &armor, &shields, &npcs, &talents)
+                .sheet.defense.natural_dr
+        };
+        add_talent(&mut player, "tough_hide", None);
+        // Previously saved purchases have no level override.
+        player.talents.push(serde_json::from_value(serde_json::json!({"id": "unbreakable"})).unwrap());
+        assert_eq!(natural_dr(&player), 1);
+
+        player.talents.last_mut().unwrap().ignore_level_requirement = true;
+        let saved = serde_json::to_string(&player).unwrap();
+        let mut restored: PlayerConfig = serde_json::from_str(&saved).unwrap();
+        assert_eq!(natural_dr(&restored), 2);
+        restored.talents.retain(|talent| talent.id != "tough_hide");
+        assert_eq!(natural_dr(&restored), 0);
+    }
+
+    #[test]
     fn talent_unbreakable_increases_tough_hide_bonus() {
         let (weapons, armor, shields) = sample_catalogs();
         let talents = sample_talents();
@@ -11047,6 +11087,7 @@ mod tests {
             build_combatant(&player, &weapons, &armor, &shields, &npc_presets, &talents);
         let mut baseline = player.clone();
         baseline.talents = vec![TalentSelection {
+            ignore_level_requirement: false,
             id: "tough_hide".to_string(),
             rank: 1,
             weapon: None,

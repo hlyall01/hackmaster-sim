@@ -6344,6 +6344,11 @@ fn render_talent_entry(
                 ui.label(spec.name.as_str());
             }
             if let Some(index) = selected_index {
+                if selectable && requirement_failures.iter().any(|failure| {
+                    matches!(failure, game_logic::TalentRequirementFailure::MinLevel { .. })
+                }) && ui.button("Override level").clicked() {
+                    player.talents[index].ignore_level_requirement = true;
+                }
                 if ui.button("Remove").clicked() {
                     remove_queue.push(index);
                 }
@@ -6374,6 +6379,7 @@ fn render_talent_entry(
                         None
                     };
                     add_queue.push(TalentSelection {
+                        ignore_level_requirement: force_add_clicked,
                         id: spec.id.clone(),
                         rank: 1,
                         weapon,
@@ -6608,6 +6614,7 @@ mod tests {
         player.magic.known_spells.push("echo_strike".into());
         player.proficiencies.push("Old proficiency".into());
         player.talents.push(TalentSelection {
+            ignore_level_requirement: false,
             id: "old_talent".into(),
             rank: 1,
             weapon: None,
@@ -7191,7 +7198,7 @@ mod tests {
             projectile_material_tier: 1, iron: true, called_shot: Some(true), default_style_ids: Some(vec!["whistling_wind".into()]),
             start_with: sim::WeaponSetup::Melee, auto_switch_to_melee: false };
         player.ranged_weapon_setup = Some(setup.clone());
-        player.talents.push(TalentSelection { id: "whistling_wind".into(), rank: 1, weapon: None });
+        player.talents.push(TalentSelection { ignore_level_requirement: false, id: "whistling_wind".into(), rank: 1, weapon: None });
         player.proficiencies.push("Shortbow".into());
         player.ranged_styles.whistling_wind_pace = sim::BowPace::Run;
         let original = serde_json::to_value(&player).unwrap();

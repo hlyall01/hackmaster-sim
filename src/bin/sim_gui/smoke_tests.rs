@@ -350,6 +350,7 @@ fn macro_tab_mouse_buttons_and_clipboard_work_without_editing_character() {
         )
     );
     app.players[0].talents.push(TalentSelection {
+        ignore_level_requirement: false,
         id: "power_attack".into(),
         rank: 1,
         weapon: None,
@@ -394,6 +395,7 @@ fn macro_tab_mouse_buttons_and_clipboard_work_without_editing_character() {
     app.players[0].proficiencies = vec!["Halberd".into()];
     app.players[0].default_weapon_style_ids = Some(vec!["armeroci_pole".into()]);
     app.players[0].talents.push(TalentSelection {
+        ignore_level_requirement: false,
         id: "armeroci_pole".into(), rank: 1, weapon: None,
     });
     draw(&mut app, vec![]);
@@ -410,9 +412,11 @@ fn macro_tab_mouse_buttons_and_clipboard_work_without_editing_character() {
     let attack = find(&output, "Attack\n[[");
     click(&mut app, attack, egui::PointerButton::Primary);
     app.players[0].talents.push(TalentSelection {
+        ignore_level_requirement: false,
         id: "rohavalan_bridge".into(), rank: 1, weapon: None,
     });
     app.players[0].talents.push(TalentSelection {
+        ignore_level_requirement: false,
         id: "falling_sun".into(), rank: 1, weapon: None,
     });
     let saved_player = app.players[0].clone();

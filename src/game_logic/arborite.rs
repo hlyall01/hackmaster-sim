@@ -105,6 +105,7 @@ mod tests {
     }
     fn add(p: &mut PlayerConfig, id: &str) {
         p.talents.push(TalentSelection {
+            ignore_level_requirement: false,
             id: id.into(),
             rank: 1,
             weapon: None,

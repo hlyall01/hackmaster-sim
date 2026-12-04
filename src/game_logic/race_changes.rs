@@ -149,6 +149,7 @@ mod tests {
 
     fn learn(player: &mut PlayerConfig, ids: &[&str]) {
         player.talents.extend(ids.iter().map(|id| TalentSelection {
+            ignore_level_requirement: false,
             id: (*id).into(),
             weapon: None,
             rank: 1,

@@ -178,6 +178,7 @@ fn evonia_uses_secondary_sword_mastery_independently_of_the_primary() {
     player.offhand_weapon_id = Some(f.weapon("Short sword"));
     player.proficiencies = vec!["Greatsword".into(), "Short sword".into()];
     player.talents = vec![TalentSelection {
+        ignore_level_requirement: false,
         id: "left_hand_of_evonia".into(),
         rank: 1,
         weapon: None,

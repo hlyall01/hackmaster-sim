@@ -969,6 +969,7 @@ mod tests {
         let mut session = MacroSession::default();
         assert!(!session.state.power_attack_available(&player, &w));
         player.talents.push(crate::core::types::TalentSelection {
+            ignore_level_requirement: false,
             id: "power_attack".into(),
             rank: 1,
             weapon: None,
@@ -1090,6 +1091,7 @@ mod tests {
         player.default_weapon_style_ids = Some(vec!["armeroci_pole".into()]);
         for id in ["armeroci_pole", "power_attack"] {
             player.talents.push(crate::core::types::TalentSelection {
+                ignore_level_requirement: false,
                 id: id.into(),
                 rank: 1,
                 weapon: None,
@@ -1206,6 +1208,7 @@ mod tests {
         let mut player = PlayerConfig::new("Arthur", id);
         player.proficiencies = vec!["Staff".into()];
         player.talents.push(crate::core::types::TalentSelection {
+            ignore_level_requirement: false,
             id: "rohavalan_bridge".into(),
             rank: 1,
             weapon: None,
@@ -1426,6 +1429,7 @@ mod tests {
         let mut p = PlayerConfig::new("Katlakehan", w.id_from_index(0).unwrap());
         p.race_id = Some("katlakehan".into());
         p.talents.push(crate::core::types::TalentSelection {
+            ignore_level_requirement: false,
             id: "project_confidence".into(),
             rank: 1,
             weapon: None,
@@ -1446,6 +1450,7 @@ mod tests {
         let talents = crate::data::load_talents(crate::data::TALENTS_PATH).unwrap();
         let mut player = PlayerConfig::new("Expert", w.id_from_index(0).unwrap());
         player.talents.push(crate::core::types::TalentSelection {
+            ignore_level_requirement: false,
             id: "combat_expertise".into(),
             rank: 1,
             weapon: None,

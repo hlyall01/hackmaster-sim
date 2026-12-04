@@ -116,6 +116,8 @@ pub struct TalentSpec {
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 pub struct TalentSelection {
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ignore_level_requirement: bool,
     pub id: String,
     #[serde(default = "default_talent_rank")]
     pub rank: u8,

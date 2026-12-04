@@ -179,6 +179,7 @@ mod tests {
         p.talents = talents
             .iter()
             .map(|id| TalentSelection {
+                ignore_level_requirement: false,
                 id: (*id).into(),
                 rank: 1,
                 weapon: None,
