@@ -85,12 +85,15 @@ jobs:
           # a cached loader/form from a previous deployment for four hours.
           printf '/*\n  Cache-Control: public, max-age=0, must-revalidate\n' > site/_headers
       - name: Compare UI with the live release
+        id: screenshots
+        continue-on-error: true
         if: github.ref_name == 'prod'
         env:
           PREVIOUS_SITE: ${{ steps.configure.outputs.previous_url || 'https://sim-gui.com/' }}
         run: |
-          npm ci --prefix scripts/ui-release --ignore-scripts --no-audit --no-fund
-          node scripts/ui-release/publish.mjs "$PREVIOUS_SITE" site site/changes
+          timeout 1m npm ci --prefix scripts/ui-release --ignore-scripts --no-audit --no-fund
+          timeout 4m node scripts/ui-release/publish.mjs "$PREVIOUS_SITE" site "$RUNNER_TEMP/ui-changes"
+          mv "$RUNNER_TEMP/ui-changes" site/changes
       - name: Publish ${{ github.ref_name }}
         id: deploy
         uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4
@@ -107,7 +110,12 @@ jobs:
       - name: Report production deployment
         if: github.ref_name == 'prod'
         env:
+          SCREENSHOT_OUTCOME: ${{ steps.screenshots.outcome }}
           DEPLOYMENT_URL: ${{ steps.deploy.outputs.deployment-url }}
         run: |
           printf 'Production deployed to https://sim-gui.com/ (%s)\n\n' "$DEPLOYMENT_URL" >> "$GITHUB_STEP_SUMMARY"
-          printf '[Before and after for this publish](%s/changes/) · [Latest UI changes](https://sim-gui.com/changes/)\n' "${DEPLOYMENT_URL%/}" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$SCREENSHOT_OUTCOME" = success ]; then
+            printf '[Before and after for this publish](%s/changes/) · [Latest UI changes](https://sim-gui.com/changes/)\n' "${DEPLOYMENT_URL%/}" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo 'Screenshot comparison unavailable for this release.' >> "$GITHUB_STEP_SUMMARY"
+          fi
