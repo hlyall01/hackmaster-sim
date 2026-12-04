@@ -111,6 +111,35 @@ export async function captureScenes(page, shot) {
   await page.keyboard.press('Escape');
   if (npc) await click(695,578);
   await capture('npc-mastery','NPC · weapon skill',editor);
+  await page.goto('https://sim-gui.com/?guest=0');
+  await page.waitForFunction(() => document.querySelector('#loading')?.hidden && window.uiReleaseCharacter);
+  await page.route('**/api/roster/own', async route => {
+    const document = await page.evaluate(() => window.uiReleaseCharacter);
+    Object.assign(document.player, {
+      name: 'Impaler', weapon_id: 'Lance', offhand_weapon_id: null, ranged_weapon_setup: null,
+      npc_preset: null, talents: [{id: 'kanian_impaler', rank: 1}], proficiencies: ['Lance'],
+      default_weapon_style_ids: ['kanian_impaler'],
+    });
+    await route.fulfill({json: {id: 'own', name: 'Impaler', is_owner: 1, can_edit: 1, version: 1, document}});
+  });
+  await page.evaluate(() => window.hackmasterCloud.action(0, 'load', 'own'));
+  await page.waitForFunction(() => window.uiReleaseCharacter?.player.name === 'Impaler');
+  await click(193, 69);
+  await primary(148, 'Combat maneuvers');
+  const styleClip = {x: editor.x, y: editor.y+60, width: 520, height: 245};
+  const hasLaunch = await page.evaluate(() => 'impaler_direction' in window.uiReleaseCharacter.player);
+  if (hasLaunch) await click(editor.x+260, editor.y+136);
+  await capture('impaler-launch', 'Kanian Impaler · launch direction', styleClip);
+  if (hasLaunch) await page.keyboard.press('Escape');
+  await primary(legacy?395:288, 'Talents');
+  await click(editor.x+215, editor.y+210);
+  await page.mouse.move(editor.x+350, editor.y+450);
+  await page.mouse.wheel(0, 12000);
+  await wait(600);
+  await capture('impaler-talent', 'Kanian Impaler · talent', {x:editor.x, y:editor.y+410, width:615, height:190});
+  await primary(legacy?503:393, 'Derived');
+  await capture('impaler-distance', 'Kanian Impaler · knock-back distance', {x:editor.x, y:editor.y+395, width:615, height:90});
+
   await page.goto('https://feature.sim-gui.com/');
   await page.locator('#request-submit:enabled').waitFor();
   await capture('requests', 'Feature requests');
