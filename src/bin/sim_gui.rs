@@ -106,7 +106,7 @@ enum PlayerEditorTab {
     Core,
     Gear,
     CombatManeuvers,
-    Stats,
+    Misc,
     Talents,
     Magic,
     Derived,
@@ -119,7 +119,7 @@ impl PlayerEditorTab {
             PlayerEditorTab::Core => "Core",
             PlayerEditorTab::Gear => "Gear",
             PlayerEditorTab::CombatManeuvers => "Combat Maneuvers",
-            PlayerEditorTab::Stats => "Stats",
+            PlayerEditorTab::Misc => "Misc",
             PlayerEditorTab::Talents => "Talents",
             PlayerEditorTab::Magic => "Spells",
             PlayerEditorTab::Derived => "Derived",
@@ -132,7 +132,7 @@ const PLAYER_EDITOR_TABS: [PlayerEditorTab; 8] = [
     PlayerEditorTab::Core,
     PlayerEditorTab::Gear,
     PlayerEditorTab::CombatManeuvers,
-    PlayerEditorTab::Stats,
+    PlayerEditorTab::Misc,
     PlayerEditorTab::Talents,
     PlayerEditorTab::Magic,
     PlayerEditorTab::Derived,
@@ -4195,6 +4195,20 @@ fn render_player_editor(
                 ui.add(egui::Slider::new(&mut player.move_speed, 0.0..=40.0).step_by(5.0));
             });
             ui.add_enabled_ui(!npc_active, |ui| {
+                ui.separator();
+                ui.heading("Stats");
+                for (label, base, fractional) in [
+                    ("STR", &mut player.strength_base, &mut player.strength_pct),
+                    ("DEX", &mut player.dex_base, &mut player.dex_pct),
+                    ("INT", &mut player.intelligence, &mut player.intelligence_pct),
+                    ("WIS", &mut player.wisdom, &mut player.wisdom_pct),
+                    ("CON", &mut player.constitution, &mut player.constitution_pct),
+                    ("LKS", &mut player.looks, &mut player.looks_pct),
+                    ("CHA", &mut player.charisma, &mut player.charisma_pct),
+                ] {
+                    ability_percentile_editor(ui, label, base, fractional);
+                }
+                ui.separator();
                 ui.columns(2, |columns| {
                     columns[0].label("Advancements");
                     columns[0].horizontal(|ui| {
@@ -4771,7 +4785,7 @@ fn render_player_editor(
                 }
             }
         }
-        PlayerEditorTab::Stats => {
+        PlayerEditorTab::Misc => {
             let npc_active = player.npc_preset.is_some();
             if npc_active {
                 ui.label("Disabled while NPC preset is active.");
@@ -4814,20 +4828,6 @@ fn render_player_editor(
                 ui.checkbox(&mut player.nearhuman_biped, "Nearhuman biped")
                     .on_hover_text("Eligible target for Assassination, regardless of size.");
                 render_racial_talent_settings(ui, player);
-                ui.separator();
-                ui.label("Abilities");
-                for (label, base, fractional) in [
-                    ("STR", &mut player.strength_base, &mut player.strength_pct),
-                    ("DEX", &mut player.dex_base, &mut player.dex_pct),
-                    ("INT", &mut player.intelligence, &mut player.intelligence_pct),
-                    ("WIS", &mut player.wisdom, &mut player.wisdom_pct),
-                    ("CON", &mut player.constitution, &mut player.constitution_pct),
-                    ("LKS", &mut player.looks, &mut player.looks_pct),
-                    ("CHA", &mut player.charisma, &mut player.charisma_pct),
-                ] {
-                    ability_percentile_editor(ui, label, base, fractional);
-                }
-
                 ui.separator();
                 ui.label("Misc roll modifiers");
                 let mut misc_row = |label: &str, value: &mut i32| {

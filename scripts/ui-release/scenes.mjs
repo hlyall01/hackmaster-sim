@@ -55,15 +55,15 @@ export async function captureScenes(page, shot) {
   const legacy = await activateTab(editor.x+551,editor.y+49);
   const primary = (x,title) => selectTab(editor.x+x,editor.y+49,title);
   const secondary = (x,title) => selectTab(editor.x+x,editor.y+79,title);
-  for (const [title, x] of [['Gear',65], ['Combat maneuvers',148], ['Stats',legacy?344:237],
+  for (const [title, x] of [['Gear',65], ['Combat maneuvers',148], ['Misc',legacy?344:237],
       ['Talents',legacy?395:288], ['Spells',legacy?445:338], ['Derived',legacy?503:393]]) {
     await primary(x,title);
     await capture(title.toLowerCase().replaceAll(' ', '-'), title, editor);
-    if (title === 'Stats') {
+    if (title === 'Misc') {
       await page.mouse.move(editor.x+225,editor.y+350);
       await page.mouse.wheel(0,4000);
       await wait(400);
-      await capture('stats-modifiers','Stats · masteries and roll modifiers',editor);
+      await capture('misc-modifiers','Misc · roll modifiers',editor);
     }
   }
   if (!legacy) await primary(445,'Tools');
