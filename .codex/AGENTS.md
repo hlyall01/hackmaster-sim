@@ -1,7 +1,8 @@
 # Agent Instructions
 
 ## Publishing
-- Publish completed simulator changes to `main` for https://stg.sim-gui.com/. Promote to `prod` for https://sim-gui.com/ when the user requests a production release.
+- Use `prod` (https://sim-gui.com/) as the base and default release target for simulator changes.
+- Publish to staging (`main`, https://stg.sim-gui.com/) only when the user explicitly requests it.
 
 ## Simulator scope
 - This project ships only `sim_gui`. Preserve all simulator, character-editor, plotting, preset, tactical, spell, and calculator functionality.
