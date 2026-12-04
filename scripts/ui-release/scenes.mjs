@@ -137,8 +137,16 @@ export async function captureScenes(page, shot) {
   });
   await page.evaluate(() => window.hackmasterCloud.action(0, 'load', 'own'));
   await page.waitForFunction(() => window.uiReleaseCharacter?.player.name === 'Impaler');
-  await click(193, 69);
-  await primary(148, 'Combat maneuvers');
+  // The cloud document can arrive before the editor has drawn its first frame.
+  await page.waitForFunction(() => document.querySelector('#loading')?.hidden);
+  await page.waitForFunction(() => new Promise(resolve =>
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve(true)))));
+  for (let attempt = 1; ; attempt++) {
+    await click(193, 69);
+    if (await activateTab(editor.x+148, editor.y+49)) break;
+    if (attempt === 3) throw Error('Could not open the Impaler combat maneuvers tab.');
+    await wait(400);
+  }
   const styleClip = {x: editor.x, y: editor.y+60, width: 520, height: 245};
   const hasLaunch = await page.evaluate(() => 'impaler_direction' in window.uiReleaseCharacter.player);
   if (hasLaunch) await click(editor.x+260, editor.y+136);
