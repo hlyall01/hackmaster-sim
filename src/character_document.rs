@@ -57,6 +57,7 @@ impl CharacterDocument {
         });
         // Selection and temporary profile overrides are not character attributes.
         p.remove("fighter_preset");
+        p.remove("npc_mode");
         p.remove("active_weapon_style_ids");
         Ok(p)
     }

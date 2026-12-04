@@ -35,6 +35,7 @@ mod ego;
 pub use ego::*;
 mod npc;
 pub use npc::{NpcLoadout, apply_npc_preset};
+pub mod npc_progression;
 #[cfg(test)]
 mod mastery_tests;
 mod weapon_styles;
@@ -259,6 +260,8 @@ pub struct FighterProgression {
     pub attack: String,
     pub speed: String,
     pub initiative: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub initiative_die: Option<crate::character::ProgressionTier>,
     pub health: String,
 }
 
@@ -534,6 +537,8 @@ pub struct PlayerConfig {
     pub shield_id: ShieldId,
     pub shield_material_tier: i32,
     pub npc_preset: Option<NpcPresetId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub npc_mode: Option<npc_progression::NpcMode>,
     pub fighter_preset: Option<FighterPresetId>,
     pub weapon_masteries: WeaponMasteries,
     pub two_hand_grip: bool,
@@ -621,6 +626,7 @@ impl PlayerConfig {
             shield_id: ShieldId::new(0),
             shield_material_tier: 0,
             npc_preset: None,
+            npc_mode: None,
             fighter_preset: None,
             weapon_masteries: WeaponMasteries::new(),
             two_hand_grip: false,

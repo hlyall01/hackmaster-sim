@@ -6,6 +6,7 @@ use egui_plot::{
     GridInput, GridMark, HLine, Legend, Line, Plot, PlotPoint, PlotPoints, Points, Text, VLine,
 };
 use game_logic::simulation_jobs::{self, DpsConfig, DpsTestResult, JobControl};
+use game_logic::npc_progression::{ability_archetypes, ap_archetypes, AbilityChoice, AbilityQuality, NpcMode, WeaponSkill};
 use game_logic::{
     ArmorCatalog, ArmorEntry, ArmorId, FighterMasteries, FighterPreset, FighterPresetCatalog, FighterPresetId,
     FighterProgression, NpcPresetCatalog, PlayerConfig, ShieldCatalog, ShieldId, TalentCatalog,
@@ -4075,47 +4076,20 @@ fn render_player_editor(
                     }
                 });
                 fighter_picker::save_space(ui, slot, &online);
-                if !npc_presets.is_empty() {
-                    ui.add_enabled_ui(!online.busy, |ui| {
-                        ui.label("NPC preset");
-                        let mut selection = player
-                            .npc_preset
-                            .map(|id| npc_presets.index_of(id))
-                            .unwrap_or(usize::MAX);
-                        let selected_text = player
-                            .npc_preset
-                            .and_then(|id| npc_presets.get(id))
-                            .map(|preset| preset.name.clone())
-                            .unwrap_or_else(|| "None".to_string());
-                        let options = std::iter::once((usize::MAX, "None".to_string(), true)).chain(
-                            npc_presets
-                                .entries()
-                                .iter()
-                                .enumerate()
-                                .map(|(idx, preset)| (idx, preset.name.clone(), true)),
-                        );
-                        searchable_select(
-                            ui,
-                            format!("{id_prefix}_npc_preset"),
-                            selected_text,
-                            &mut selection,
-                            options,
-                        );
-                        let selected_preset = npc_presets.id_from_index(selection);
-                        if selected_preset != player.npc_preset {
-                            if let Some(id) = selected_preset {
-                                if let Err(error) = game_logic::apply_npc_preset(
-                                    player, id, npc_presets, weapon_catalog, armor_catalog, shield_catalog,
-                                ) {
-                                    ui.colored_label(Color32::RED, error);
-                                } else {
-                                    fighter_picker::detach(slot);
-                                }
-                            } else {
-                                player.npc_preset = None;
-                            }
-                        }
-                    });
+                if player.fighter_preset.is_some() || !online.loaded_id.is_empty() {
+                    player.npc_mode = None;
+                }
+                let mut enabled = player.npc_mode.is_some();
+                let available = !online.busy && online.loaded_id.is_empty() && player.fighter_preset.is_none();
+                if ui.add_enabled(available, egui::Checkbox::new(&mut enabled, "NPC Mode"))
+                    .on_disabled_hover_text("Select None under Fighter preset to use NPC Mode.")
+                    .changed()
+                {
+                    player.npc_mode = enabled.then(NpcMode::default);
+                    if enabled {
+                        player.npc_preset = None;
+                        player.apply_npc_progression(race_catalog);
+                    }
                 }
             });
             #[cfg(target_arch = "wasm32")]
@@ -4169,7 +4143,10 @@ fn render_player_editor(
                             preset,
                             |presets| data::save_fighter_presets(FIGHTER_PRESETS_PATH, presets),
                         ) {
-                            Ok(()) => format!("Saved fighter preset '{name}'."),
+                            Ok(()) => {
+                                player.npc_mode = None;
+                                format!("Saved fighter preset '{name}'.")
+                            }
                             Err(err) => format!("Could not save fighter preset '{name}': {err}"),
                         });
                     }
@@ -4179,10 +4156,28 @@ fn render_player_editor(
                 }
                 ui.horizontal(|ui| {
                     ui.label("Level");
-                    ui.add(egui::Slider::new(&mut player.level, 1..=20).step_by(1.0));
+                    if ui.add(egui::Slider::new(&mut player.level, 1..=20).step_by(1.0)).changed() {
+                        player.apply_npc_progression(race_catalog);
+                    }
                 });
                 ui.separator();
                 ui.heading("Stats");
+                if let Some(mode) = &mut player.npc_mode {
+                    let mut changed = npc_ability_choice(ui, "Abilities archetype", &mut mode.starting);
+                    let mut separate = mode.separate_progression.is_some();
+                    if ui.checkbox(&mut separate, "Separate progression")
+                        .on_hover_text("Choose level gains independently of the starting scores.").changed()
+                    {
+                        mode.separate_progression = separate.then(|| mode.starting.clone());
+                        changed = true;
+                    }
+                    if let Some(growth) = &mut mode.separate_progression {
+                        changed |= npc_ability_choice(ui, "Progression archetype", growth);
+                    }
+                    if changed {
+                        player.apply_npc_abilities(race_catalog);
+                    }
+                }
                 for (label, base, fractional) in [
                     ("STR", &mut player.strength_base, &mut player.strength_pct),
                     ("DEX", &mut player.dex_base, &mut player.dex_pct),
@@ -4196,69 +4191,21 @@ fn render_player_editor(
                 }
                 ui.separator();
                 ui.columns(2, |columns| {
-                    columns[0].label("Advancements");
-                    columns[0].horizontal(|ui| {
-                        tier_combo(
-                            ui,
-                            format!("{id_prefix}_attack_tier"),
-                            "Attack Tier",
-                            &mut player.progression.attack,
-                            &[
-                                ProgressionTier::I,
-                                ProgressionTier::II,
-                                ProgressionTier::III,
-                                ProgressionTier::IV,
-                                ProgressionTier::V,
-                                ProgressionTier::VI,
-                            ],
-                        );
-                    });
-                    columns[0].horizontal(|ui| {
-                        tier_combo(
-                            ui,
-                            format!("{id_prefix}_speed_tier"),
-                            "Speed Tier",
-                            &mut player.progression.speed,
-                            &[
-                                ProgressionTier::I,
-                                ProgressionTier::II,
-                                ProgressionTier::III,
-                                ProgressionTier::IV,
-                                ProgressionTier::V,
-                                ProgressionTier::VI,
-                            ],
-                        );
-                    });
-                    columns[0].horizontal(|ui| {
-                        tier_combo(
-                            ui,
-                            format!("{id_prefix}_initiative_tier"),
-                            "Initiative Tier",
-                            &mut player.progression.initiative,
-                            &[
-                                ProgressionTier::I,
-                                ProgressionTier::II,
-                                ProgressionTier::III,
-                                ProgressionTier::IV,
-                                ProgressionTier::V,
-                            ],
-                        );
-                    });
-                    columns[0].horizontal(|ui| {
-                        tier_combo(
-                            ui,
-                            format!("{id_prefix}_health_tier"),
-                            "Health Tier",
-                            &mut player.progression.health,
-                            &[
-                                ProgressionTier::I,
-                                ProgressionTier::II,
-                                ProgressionTier::III,
-                                ProgressionTier::IV,
-                                ProgressionTier::V,
-                            ],
-                        );
-                    });
+                    if let Some(mode) = &mut player.npc_mode {
+                        let profiles = ap_archetypes().iter().map(|p| p.name.clone());
+                        if npc_choice(&mut columns[0], "AP archetype", &mut mode.archetype, profiles, Clone::clone) {
+                            if let Some(progression) = mode.advancement(player.level) {
+                                player.progression = progression;
+                            }
+                        }
+                    }
+                    render_advancements(&mut columns[0], id_prefix, &mut player.progression);
+                    if let Some(mode) = &mut player.npc_mode {
+                        if npc_choice(&mut columns[1], "Weapon skill", &mut mode.weapon_skill, WeaponSkill::ALL, |s| format!("{s:?}")) {
+                            let skill = mode.weapon_skill;
+                            player.apply_weapon_skill(skill);
+                        }
+                    }
                     render_weapon_masteries(&mut columns[1], id_prefix, player);
                 });
             });
@@ -5530,6 +5477,8 @@ fn apply_fighter_preset(
     player.name = preset.name.clone();
     player.level = preset.level;
     player.progression = Progression::new(attack, speed, initiative, health);
+    player.progression.initiative_die = preset.progression.initiative_die;
+    player.npc_mode = None;
     player.weapon_masteries = game_logic::weapon_masteries_for_preset(preset, weapon_catalog);
     player.base_hp = preset.base_hp;
     player.move_speed = preset.move_speed;
@@ -5696,6 +5645,7 @@ fn fighter_preset_from_player(
             attack: tier_label(player.progression.attack).to_string(),
             speed: tier_label(player.progression.speed).to_string(),
             initiative: tier_label(player.progression.initiative).to_string(),
+            initiative_die: player.progression.initiative_die,
             health: tier_label(player.progression.health).to_string(),
         },
         masteries: FighterMasteries::default(),
@@ -5930,6 +5880,49 @@ fn ability_percentile_editor(ui: &mut egui::Ui, label: &str, base: &mut u8, perc
             node.set_name(format!("{label} fractional"));
         });
     });
+}
+
+fn npc_ability_choice(ui: &mut egui::Ui, label: &str, choice: &mut AbilityChoice) -> bool {
+    ui.horizontal_wrapped(|ui| {
+        let mut changed = npc_choice(ui, label, &mut choice.archetype, ability_archetypes(), Clone::clone);
+        for quality in AbilityQuality::ALL {
+            changed |= ui.radio_value(&mut choice.quality, quality, format!("{quality:?}")).changed();
+        }
+        changed
+    }).inner
+}
+
+fn npc_choice<T: Clone + PartialEq>(
+    ui: &mut egui::Ui, label: &str, value: &mut T, options: impl IntoIterator<Item = T>, caption: impl Fn(&T) -> String,
+) -> bool {
+    let before = value.clone();
+    ui.horizontal(|ui| {
+        ui.label(label);
+        egui::ComboBox::from_id_source(label).selected_text(caption(value)).show_ui(ui, |ui| {
+            for option in options {
+                let text = caption(&option);
+                ui.selectable_value(value, option, text);
+            }
+        });
+    });
+    *value != before
+}
+
+fn render_advancements(ui: &mut egui::Ui, id_prefix: &str, progression: &mut Progression) {
+    use ProgressionTier::*;
+    let tiers = [I, II, III, IV, V, VI];
+    ui.label("Advancements");
+    for (id, label, tier, choices) in [
+        ("attack", "Attack Tier", &mut progression.attack, &tiers[..]),
+        ("speed", "Speed Tier", &mut progression.speed, &tiers[..]),
+        ("initiative", "Initiative Tier", &mut progression.initiative, &tiers[..5]),
+        ("health", "Health Tier", &mut progression.health, &tiers[..5]),
+    ] {
+        ui.horizontal(|ui| tier_combo(ui, format!("{id_prefix}_{id}_tier"), label, tier, choices));
+    }
+    if let Some(die) = &mut progression.initiative_die {
+        ui.horizontal(|ui| tier_combo(ui, format!("{id_prefix}_die_tier"), "Initiative Die Tier", die, &tiers[..5]));
+    }
 }
 
 fn render_weapon_masteries(ui: &mut egui::Ui, id_prefix: &str, player: &mut PlayerConfig) {

@@ -42,6 +42,8 @@ pub struct Progression {
     pub attack: ProgressionTier,
     pub speed: ProgressionTier,
     pub initiative: ProgressionTier,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub initiative_die: Option<ProgressionTier>,
     pub health: ProgressionTier,
 }
 
@@ -56,6 +58,7 @@ impl Progression {
             attack,
             speed,
             initiative,
+            initiative_die: None,
             health,
         }
     }
@@ -349,7 +352,8 @@ impl Character {
                 .as_ref()
                 .map(|armor| armor.initiative_mod)
                 .unwrap_or(0);
-        let initiative_die = initiative_die_for(self.level, self.progression.initiative);
+        let die_tier = self.progression.initiative_die.unwrap_or(self.progression.initiative);
+        let initiative_die = initiative_die_for(self.level, die_tier);
         let health_mult = health_mult_for(self.level, self.progression.health);
         let hp_from_con = self.abilities.constitution as f32 * health_mult;
         let hit_points = (self.base_hp as f32 + hp_from_con).round() as u32;

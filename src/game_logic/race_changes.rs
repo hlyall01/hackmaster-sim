@@ -86,6 +86,16 @@ fn replace_race_adjustments(
     next: Option<&RaceSpec>,
 ) {
     let new = next.map(|r| r.ability_adjustments).unwrap_or_default();
+    replace_ability_adjustments(player, old, new);
+    player.base_hp = next.map_or(DEFAULT_BASE_HP, |r| r.base_hp.max(1));
+    player.knockback_step = next.map_or(DEFAULT_KNOCKBACK_STEP, knockback_step_for_race);
+    player.race_id = next.map(|r| r.id.clone());
+    player.race_applied = next.is_some();
+}
+
+pub(super) fn replace_ability_adjustments(
+    player: &mut PlayerConfig, old: AbilityAdjustments, new: AbilityAdjustments,
+) {
     let mut overflow = player.race_score_overflow.unwrap_or_default();
     // Carry only the part clipped at 1 or 25. Undoing the race then recovers
     // the original score, including edits made to the displayed value since.
@@ -132,10 +142,6 @@ fn replace_race_adjustments(
         &mut overflow.charisma,
     );
     player.race_score_overflow = (overflow != AbilityAdjustments::default()).then_some(overflow);
-    player.base_hp = next.map_or(DEFAULT_BASE_HP, |r| r.base_hp.max(1));
-    player.knockback_step = next.map_or(DEFAULT_KNOCKBACK_STEP, knockback_step_for_race);
-    player.race_id = next.map(|r| r.id.clone());
-    player.race_applied = next.is_some();
 }
 
 #[cfg(test)]

@@ -84,6 +84,7 @@ pub fn apply_npc_preset(
     player.nearhuman_biped = preset.nearhuman_biped;
     player.name = preset.name.clone();
     player.npc_preset = Some(id);
+    player.npc_mode = None;
     player.fighter_preset = None;
     Ok(())
 }

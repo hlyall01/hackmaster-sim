@@ -70,6 +70,77 @@ fn empty_fighter_catalog_keeps_the_save_controls_available() {
 }
 
 #[test]
+fn npc_mode_requires_a_blank_preset_and_updates_the_core_editor() {
+    let mut app = SimGuiApp::new();
+    app.show_player_editor = [true, false];
+    let ctx = egui::Context::default();
+    let draw = |app: &mut SimGuiApp, events| ctx.run(egui::RawInput {
+        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(1280.0, 1000.0))),
+        events, ..Default::default()
+    }, |ctx| app.show(ctx));
+    let locate = |out: &egui::FullOutput, label: &str| {
+        out.shapes.iter().find_map(|s| match &s.shape {
+            egui::Shape::Text(t) if t.galley.text() == label => Some(Rect::from_min_size(t.pos, t.galley.size())),
+            _ => None,
+        })
+    };
+    let click = |app: &mut SimGuiApp, pos| {
+        let button = |pressed| egui::Event::PointerButton {
+            pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default(),
+        };
+        draw(app, vec![egui::Event::PointerMoved(pos), button(true)]);
+        draw(app, vec![button(false)]);
+        draw(app, vec![])
+    };
+    for _ in 0..3 { draw(&mut app, vec![]); }
+    let out = draw(&mut app, vec![]);
+    let toggle = locate(&out, "NPC Mode").unwrap().center();
+    assert!(app.players[0].fighter_preset.is_some());
+    click(&mut app, toggle);
+    assert!(app.players[0].npc_mode.is_none());
+    app.players[0].fighter_preset = None;
+    let out = draw(&mut app, vec![]);
+    assert!(locate(&out, "AP archetype").is_none());
+    assert!(locate(&out, "Weapon skill").is_none());
+    let out = click(&mut app, toggle);
+    assert!(locate(&out, "AP archetype").is_some());
+    assert!(locate(&out, "Jack").is_some());
+    assert!(locate(&out, "Progression archetype").is_none());
+    let out = click(&mut app, locate(&out, "Separate progression").unwrap().center());
+    assert!(locate(&out, "Progression archetype").is_some());
+    let out = click(&mut app, locate(&out, "Separate progression").unwrap().center());
+    assert!(locate(&out, "Progression archetype").is_none());
+    let skill = locate(&out, "Weapon skill").unwrap();
+    let out = click(&mut app, skill.right_center() + egui::vec2(25.0, 0.0));
+    let out = click(&mut app, locate(&out, "High").unwrap().center());
+    let out = click(&mut app, locate(&out, "Fighter").unwrap().center());
+    for label in ["Barbarian", "Fighter", "Knight", "Ranger", "Rogue"] {
+        assert!(locate(&out, label).is_some(), "Missing AP archetype {label}");
+    }
+    let out = click(&mut app, locate(&out, "Rogue").unwrap().center());
+    let inside = locate(&out, "AP archetype").unwrap().center();
+    draw(&mut app, vec![egui::Event::PointerMoved(inside), egui::Event::Scroll(egui::vec2(0.0, 600.0))]);
+    for _ in 0..25 { draw(&mut app, vec![]); }
+    let out = draw(&mut app, vec![]);
+    let slider = locate(&out, "Level").unwrap().right_center();
+    click(&mut app, slider + egui::vec2(104.0, 0.0));
+    let p = &app.players[0];
+    assert_eq!(p.level, 20);
+    assert_eq!(p.progression.attack, ProgressionTier::VI);
+    assert_eq!(p.progression.initiative_die, Some(ProgressionTier::IV));
+    assert_eq!(p.mastery(WeaponGroup::Spears).attack, 6);
+    assert_eq!(p.mastery(WeaponGroup::Shields).attack, 0);
+    assert_eq!(p.mastery(WeaponGroup::Bows).defense, 0);
+    let out = click(&mut app, slider + egui::vec2(9.0, 0.0));
+    assert_eq!(app.players[0].level, 1);
+    assert_eq!(app.players[0].progression.attack, ProgressionTier::I);
+    assert_eq!(app.players[0].mastery(WeaponGroup::Spears).attack, 0);
+    let out = click(&mut app, locate(&out, "NPC Mode").unwrap().center());
+    assert!(locate(&out, "AP archetype").is_none());
+    assert!(locate(&out, "Weapon skill").is_none());
+}
+
+#[test]
 fn wren_power_attack_refreshes_damage_after_a_previous_attack() {
     use game_logic::roll_macros::{MacroSession, Modifier, RollKind};
     let mut app = SimGuiApp::new();
