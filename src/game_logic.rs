@@ -3965,6 +3965,9 @@ impl StatBreakdown {
     }
 
     fn add_i32(&mut self, amount: i32, source: impl Into<String>) {
+        if amount == 0 {
+            return;
+        }
         self.lines.push(BreakdownLine {
             value: format!("{amount:+}"),
             source: source.into(),
@@ -3973,6 +3976,9 @@ impl StatBreakdown {
     }
 
     fn add_f32(&mut self, amount: f32, source: impl Into<String>) {
+        if amount == 0.0 {
+            return;
+        }
         self.lines.push(BreakdownLine {
             value: format!("{amount:+.1}"),
             source: source.into(),
@@ -4310,7 +4316,9 @@ pub fn derived_stat_breakdowns(
         "Maximum hit points",
     );
     threshold.add_text("30%", "Base Threshold of Pain percentage");
-    threshold.add_text(format!("+{}%", player.level), "Character level");
+    if player.level > 0 {
+        threshold.add_text(format!("+{}%", player.level), "Character level");
+    }
     if modifiers.threshold_of_pain_bonus_pct != 0.0 {
         threshold.add_text(
             format!("{:+.0}%", modifiers.threshold_of_pain_bonus_pct * 100.0),
@@ -4319,7 +4327,7 @@ pub fn derived_stat_breakdowns(
             }),
         );
     }
-    if modifiers.threshold_of_pain_level_bonus != 0.0 {
+    if player.level > 0 && modifiers.threshold_of_pain_level_bonus != 0.0 {
         threshold.add_text(
             format!(
                 "+{:.0}%",
@@ -10561,6 +10569,19 @@ mod tests {
             build_combatant(&player, &weapons, &armor, &shields, &npc_presets, &talents);
         assert!(combatant.sheet.offense.weapon.defense_bonus_always);
         assert!(!combatant.state.defense_plus_four_ready);
+    }
+
+    #[test]
+    fn stat_breakdown_omits_zero_modifiers_and_keeps_nonzero_contributions() {
+        let mut breakdown = StatBreakdown::new("2.5");
+        breakdown.add_i32(0, "Inactive talent");
+        breakdown.add_f32(-0.0, "Unused adjustment");
+        assert!(breakdown.lines.is_empty());
+
+        breakdown.add_i32(3, "Strength");
+        breakdown.add_f32(-0.5, "Penalty");
+        assert_eq!(breakdown.lines.len(), 2);
+        assert_eq!(breakdown.additive_total(), 2.5);
     }
 
     #[test]
