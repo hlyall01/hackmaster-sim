@@ -4161,45 +4161,46 @@ fn render_player_editor(
                     }
                 });
                 ui.separator();
-                ui.heading("Stats");
-                if let Some(mode) = &mut player.npc_mode {
-                    let mut changed = npc_ability_choice(ui, "Abilities archetype", &mut mode.starting);
-                    let mut separate = mode.separate_progression.is_some();
-                    if ui.checkbox(&mut separate, "Separate progression")
-                        .on_hover_text("Choose level gains independently of the starting scores.").changed()
-                    {
-                        mode.separate_progression = separate.then(|| mode.starting.clone());
-                        changed = true;
-                    }
-                    if let Some(growth) = &mut mode.separate_progression {
-                        changed |= npc_ability_choice(ui, "Progression archetype", growth);
-                    }
-                    if changed {
-                        player.apply_npc_abilities(race_catalog);
-                    }
-                }
-                for (label, base, fractional) in [
-                    ("STR", &mut player.strength_base, &mut player.strength_pct),
-                    ("DEX", &mut player.dex_base, &mut player.dex_pct),
-                    ("INT", &mut player.intelligence, &mut player.intelligence_pct),
-                    ("WIS", &mut player.wisdom, &mut player.wisdom_pct),
-                    ("CON", &mut player.constitution, &mut player.constitution_pct),
-                    ("LKS", &mut player.looks, &mut player.looks_pct),
-                    ("CHA", &mut player.charisma, &mut player.charisma_pct),
-                ] {
-                    ability_percentile_editor(ui, label, base, fractional);
-                }
-                ui.separator();
                 ui.columns(2, |columns| {
+                    let ui = &mut columns[0];
+                    if let Some(mode) = &mut player.npc_mode {
+                        let mut changed = npc_ability_choice(ui, "Abilities archetype", &mut mode.starting);
+                        let mut separate = mode.separate_progression.is_some();
+                        if ui.checkbox(&mut separate, "Separate progression")
+                            .on_hover_text("Choose level gains independently of the starting scores.").changed()
+                        {
+                            mode.separate_progression = separate.then(|| mode.starting.clone());
+                            changed = true;
+                        }
+                        if let Some(growth) = &mut mode.separate_progression {
+                            changed |= npc_ability_choice(ui, "Progression archetype", growth);
+                        }
+                        if changed {
+                            player.apply_npc_abilities(race_catalog);
+                        }
+                    }
+                    ui.heading("Stats");
+                    for (label, base, fractional) in [
+                        ("STR", &mut player.strength_base, &mut player.strength_pct),
+                        ("DEX", &mut player.dex_base, &mut player.dex_pct),
+                        ("INT", &mut player.intelligence, &mut player.intelligence_pct),
+                        ("WIS", &mut player.wisdom, &mut player.wisdom_pct),
+                        ("CON", &mut player.constitution, &mut player.constitution_pct),
+                        ("LKS", &mut player.looks, &mut player.looks_pct),
+                        ("CHA", &mut player.charisma, &mut player.charisma_pct),
+                    ] {
+                        ability_percentile_editor(ui, label, base, fractional);
+                    }
+                    ui.separator();
                     if let Some(mode) = &mut player.npc_mode {
                         let profiles = ap_archetypes().iter().map(|p| p.name.clone());
-                        if npc_choice(&mut columns[0], "AP archetype", &mut mode.archetype, profiles, Clone::clone) {
+                        if npc_choice(ui, "AP archetype", &mut mode.archetype, profiles, Clone::clone) {
                             if let Some(progression) = mode.advancement(player.level) {
                                 player.progression = progression;
                             }
                         }
                     }
-                    render_advancements(&mut columns[0], id_prefix, &mut player.progression);
+                    render_advancements(ui, id_prefix, &mut player.progression);
                     if let Some(mode) = &mut player.npc_mode {
                         if npc_choice(&mut columns[1], "Weapon skill", &mut mode.weapon_skill, WeaponSkill::ALL, |s| format!("{s:?}")) {
                             let skill = mode.weapon_skill;

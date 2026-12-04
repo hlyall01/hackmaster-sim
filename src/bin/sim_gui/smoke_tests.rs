@@ -84,6 +84,15 @@ fn npc_mode_requires_a_blank_preset_and_updates_the_core_editor() {
             _ => None,
         })
     };
+    let check_columns = |out: &egui::FullOutput| {
+        let stats = locate(out, "Stats").unwrap();
+        let advances = locate(out, "Advancements").unwrap();
+        let masteries = locate(out, "Weapon masteries").unwrap();
+        assert!((stats.left() - advances.left()).abs() < 1.0);
+        assert!(advances.top() > locate(out, "CHA").unwrap().bottom());
+        assert!(masteries.left() > advances.right());
+        assert!(masteries.top() < locate(out, "STR").unwrap().top());
+    };
     let click = |app: &mut SimGuiApp, pos| {
         let button = |pressed| egui::Event::PointerButton {
             pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default(),
@@ -94,6 +103,7 @@ fn npc_mode_requires_a_blank_preset_and_updates_the_core_editor() {
     };
     for _ in 0..3 { draw(&mut app, vec![]); }
     let out = draw(&mut app, vec![]);
+    check_columns(&out);
     let toggle = locate(&out, "NPC Mode").unwrap().center();
     assert!(app.players[0].fighter_preset.is_some());
     click(&mut app, toggle);
@@ -104,6 +114,7 @@ fn npc_mode_requires_a_blank_preset_and_updates_the_core_editor() {
     assert!(locate(&out, "Weapon skill").is_none());
     let out = click(&mut app, toggle);
     assert!(locate(&out, "AP archetype").is_some());
+    check_columns(&out);
     assert!(locate(&out, "Jack").is_some());
     assert!(locate(&out, "Progression archetype").is_none());
     let out = click(&mut app, locate(&out, "Separate progression").unwrap().center());
