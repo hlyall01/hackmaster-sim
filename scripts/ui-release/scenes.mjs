@@ -86,6 +86,28 @@ export async function captureScenes(page, shot) {
   await page.waitForFunction(() => document.querySelector('#loading')?.hidden && window.uiReleaseCharacter);
   await click(193, 69);
   await capture('guest', 'Guest character editor', editor);
+  await click(425,118);
+  await click(368,162);
+  await page.waitForFunction(() => window.uiReleaseCharacter?.player.name === 'New Fighter');
+  await click(530,118);
+  const npc = await page.evaluate(() => !!window.uiReleaseCharacter?.player.progression.initiative_die);
+  // Older releases show the equivalent blank fighter for these new controls.
+  await page.keyboard.press('Escape');
+  await capture('npc-mode','NPC Mode',editor);
+  if (npc) {
+    await click(492,399);
+    await click(492,399);
+    await page.mouse.move(492,399);
+    await wait(700);
+  }
+  await capture('npc-quality','NPC · Heroic quality',editor,npc);
+  if (npc) await click(265,423);
+  await capture('npc-growth','NPC · separate ability progression',editor);
+  if (npc) await click(403,603);
+  await capture('npc-advancement','NPC · AP archetypes',editor);
+  await page.keyboard.press('Escape');
+  if (npc) await click(695,578);
+  await capture('npc-mastery','NPC · weapon skill',editor);
   await page.goto('https://feature.sim-gui.com/');
   await page.locator('#request-submit:enabled').waitFor();
   await capture('requests', 'Feature requests');
