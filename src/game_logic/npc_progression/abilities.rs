@@ -5,19 +5,21 @@ use std::sync::LazyLock;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum AbilityQuality {
     #[default]
+    Common,
     Normal,
     Elite,
     Heroic,
 }
 
 impl AbilityQuality {
-    pub const ALL: [Self; 3] = [Self::Normal, Self::Elite, Self::Heroic];
+    pub const ALL: [Self; 4] = [Self::Common, Self::Normal, Self::Elite, Self::Heroic];
 
     pub fn next(self) -> Self {
         match self {
+            Self::Common => Self::Normal,
             Self::Normal => Self::Elite,
             Self::Elite => Self::Heroic,
-            Self::Heroic => Self::Normal,
+            Self::Heroic => Self::Common,
         }
     }
 }
@@ -32,7 +34,7 @@ impl Default for AbilityChoice {
     fn default() -> Self {
         Self {
             archetype: "Jack".into(),
-            quality: AbilityQuality::Normal,
+            quality: AbilityQuality::default(),
         }
     }
 }
@@ -99,6 +101,7 @@ struct StatRows {
 #[derive(Deserialize)]
 struct AbilityTable {
     name: String,
+    common: StatRows,
     normal: StatRows,
     elite: StatRows,
     heroic: StatRows,
@@ -107,6 +110,7 @@ struct AbilityTable {
 impl AbilityTable {
     fn rows(&self, quality: AbilityQuality) -> [&StatRow; 7] {
         let stats = match quality {
+            AbilityQuality::Common => &self.common,
             AbilityQuality::Normal => &self.normal,
             AbilityQuality::Elite => &self.elite,
             AbilityQuality::Heroic => &self.heroic,
@@ -202,39 +206,49 @@ mod tests {
 
     #[test]
     fn warrior_and_brute_apply_each_quality_through_level_twenty() {
-        use AbilityQuality::{Elite, Heroic, Normal};
+        use AbilityQuality::{Common, Elite, Heroic, Normal};
         let mut player = PlayerConfig::new("NPC", WeaponId::new(0));
         player.level = 20;
         for (name, quality, expected) in [
             (
                 "Warrior",
-                Normal,
+                Common,
                 [(16, 92), (11, 51), (10, 36), (16, 88), (16, 88), (9, 17)],
             ),
             (
                 "Warrior",
-                Elite,
+                Normal,
                 [(18, 50), (12, 45), (11, 21), (18, 50), (18, 41), (10, 6)],
             ),
             (
                 "Warrior",
-                Heroic,
+                Elite,
                 [(20, 13), (13, 34), (12, 5), (20, 13), (20, 3), (10, 86)],
             ),
             (
+                "Warrior",
+                Heroic,
+                [(21, 32), (14, 4), (12, 84), (21, 32), (21, 36), (11, 60)],
+            ),
+            (
                 "Brute",
-                Normal,
+                Common,
                 [(19, 89), (8, 17), (11, 65), (11, 61), (19, 89), (10, 51)],
             ),
             (
                 "Brute",
-                Elite,
+                Normal,
                 [(21, 81), (9, 1), (12, 55), (12, 55), (21, 81), (11, 40)],
             ),
             (
                 "Brute",
-                Heroic,
+                Elite,
                 [(23, 64), (9, 81), (13, 58), (13, 58), (23, 64), (12, 29)],
+            ),
+            (
+                "Brute",
+                Heroic,
+                [(25, 7), (10, 55), (14, 38), (14, 37), (25, 7), (13, 4)],
             ),
         ] {
             player.npc_mode = Some(NpcMode {
@@ -268,11 +282,11 @@ mod tests {
         player.npc_mode = Some(NpcMode {
             starting: AbilityChoice {
                 archetype: "Brute".into(),
-                quality: AbilityQuality::Heroic,
+                quality: AbilityQuality::Elite,
             },
             separate_progression: Some(AbilityChoice {
                 archetype: "Warrior".into(),
-                quality: AbilityQuality::Normal,
+                quality: AbilityQuality::Common,
             }),
             ..NpcMode::default()
         });
@@ -307,13 +321,13 @@ mod tests {
             assert_eq!((player.looks, player.looks_pct), (14, 1));
         }
         player.level = 20;
-        player.npc_mode.as_mut().unwrap().starting.quality = AbilityQuality::Elite;
+        player.npc_mode.as_mut().unwrap().starting.quality = AbilityQuality::Normal;
         player.apply_npc_progression(&[]);
         assert_eq!((player.dex_base, player.dex_pct), (14, 85));
         assert_eq!((player.charisma, player.charisma_pct), (14, 86));
         let mode = player.npc_mode.as_mut().unwrap();
         mode.separate_progression = Some(AbilityChoice {
-            quality: AbilityQuality::Heroic,
+            quality: AbilityQuality::Elite,
             ..mode.starting.clone()
         });
         player.apply_npc_progression(&[]);

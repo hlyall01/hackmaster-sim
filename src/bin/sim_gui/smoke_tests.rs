@@ -97,7 +97,7 @@ fn archetype_and_dropdown_are_centered_on_the_frameless_badge() {
 fn npc_quality_badge_cycles_in_place_and_explains_the_next_click() {
     let ctx = egui::Context::default();
     ctx.style_mut(|s| s.interaction.tooltip_delay = 0.0);
-    let mut quality = AbilityQuality::Normal;
+    let mut quality = AbilityQuality::Common;
     let mut draw = |events| {
         let mut rect = Rect::NOTHING;
         let out = ctx.run(egui::RawInput { events, ..Default::default() }, |ctx| {
@@ -109,7 +109,7 @@ fn npc_quality_badge_cycles_in_place_and_explains_the_next_click() {
     };
     let (_, rect, _) = draw(vec![]);
     let pos = rect.center();
-    for expected in [AbilityQuality::Normal, AbilityQuality::Elite, AbilityQuality::Heroic] {
+    for expected in [AbilityQuality::Common, AbilityQuality::Normal, AbilityQuality::Elite, AbilityQuality::Heroic] {
         draw(vec![egui::Event::PointerMoved(pos)]);
         let (out, current_rect, current) = draw(vec![]);
         assert_eq!((current_rect, current), (rect, expected));
@@ -122,7 +122,7 @@ fn npc_quality_badge_cycles_in_place_and_explains_the_next_click() {
             }]);
         }
     }
-    assert_eq!(quality, AbilityQuality::Normal);
+    assert_eq!(quality, AbilityQuality::Common);
 }
 
 #[test]

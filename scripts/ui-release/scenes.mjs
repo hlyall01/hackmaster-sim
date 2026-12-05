@@ -109,10 +109,10 @@ export async function captureScenes(page, shot) {
     await page.mouse.move(492,399);
     await wait(700);
   }
-  await capture('npc-quality','NPC · Heroic quality',editor,npc);
+  await capture('npc-quality','NPC · ability quality badge',editor,npc);
   if (npc) await click(265,423);
   await capture('npc-growth','NPC · separate ability progression',editor);
-  const abilityMenus = {x: editor.x, y: editor.y+337, width: 325, height: 220};
+  const abilityMenus = {x: editor.x, y: editor.y+337, width: 325, height: 325};
   if (npc) await click(editor.x+195, editor.y+360);
   await capture('npc-starting-archetypes', 'NPC · starting ability archetypes', abilityMenus);
   await page.keyboard.press('Escape');

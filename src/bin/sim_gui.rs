@@ -5931,6 +5931,7 @@ fn npc_quality_badge(
     }
 
     let metal = match quality {
+        AbilityQuality::Common => Color32::from_gray(170),
         AbilityQuality::Normal => Color32::from_rgb(214, 152, 103),
         AbilityQuality::Elite => Color32::from_rgb(194, 218, 240),
         AbilityQuality::Heroic => Color32::from_rgb(255, 213, 112),
@@ -5964,6 +5965,7 @@ fn npc_quality_badge(
         ));
     };
     match quality {
+        AbilityQuality::Common => {}
         AbilityQuality::Normal => chevron(0.0),
         AbilityQuality::Elite => {
             chevron(-3.0);
