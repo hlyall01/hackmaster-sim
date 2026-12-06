@@ -73,6 +73,7 @@ pub struct WeaponPreset {
     pub range_bands_feet: Option<[f32; 4]>,
     pub armor_pen: i32,
     pub hacking_or_piercing: bool,
+    pub can_hack: bool,
     pub can_hack_and_pierce: bool,
     pub defense_bonus_always: bool,
     pub size: WeaponSize,
@@ -131,6 +132,7 @@ const TALENT_ID_UNBREAKABLE_WALL: &str = "unbreakable_wall";
 const TALENT_ID_LEFT_HAND_OF_EVONIA: &str = "left_hand_of_evonia";
 const TALENT_ID_ONE_PATH: &str = "one_path";
 const TALENT_ID_PILGRIMS_PATH: &str = "pilgrims_path";
+const TALENT_ID_ROSE_OF_ARACH: &str = "rose_of_arach";
 const TALENT_ID_REAPER_OF_TERMON: &str = "reaper_of_termon";
 const TALENT_ID_DUELIST: &str = "duelist";
 const TALENT_ID_CONTENDER: &str = "contender";
@@ -795,6 +797,7 @@ struct TalentModifiers {
     one_path_style: bool,
     pilgrims_path_style: bool,
     reaper_of_termon_style: bool,
+    rose_of_arach_style: bool,
     whistling_wind_style: bool,
     gravesend_style: bool,
     unbreakable_wall_style: bool,
@@ -922,6 +925,7 @@ impl Default for TalentModifiers {
             one_path_style: false,
             pilgrims_path_style: false,
             reaper_of_termon_style: false,
+            rose_of_arach_style: false,
             whistling_wind_style: false,
             gravesend_style: false,
             unbreakable_wall_style: false,
@@ -2144,6 +2148,10 @@ pub fn weapon_style_compatible_with_loadout(
         "gravesend" => matches!(weapon.group, WeaponGroup::Bows | WeaponGroup::Crossbows)
             || offhand.is_some_and(|w| w.group == WeaponGroup::Crossbows),
         TALENT_ID_PILGRIMS_PATH => weapon.name.eq_ignore_ascii_case("staff"),
+        TALENT_ID_ROSE_OF_ARACH => {
+            is_hacking_melee_weapon(weapon)
+                || (offensive_dualwielding && one_handed_offhand && offhand.is_some_and(is_hacking_melee_weapon))
+        }
         TALENT_ID_REAPER_OF_TERMON => {
             is_reaper_weapon(weapon)
                 || ((offensive_dualwielding || defensive_dualwielding)
@@ -3354,6 +3362,7 @@ fn resolve_talent_modifiers_with_grants(
                 TalentEffect::OnePathStyle => modifiers.one_path_style = true,
                 TalentEffect::PilgrimsPathStyle => modifiers.pilgrims_path_style = true,
                 TalentEffect::ReaperOfTermonStyle => modifiers.reaper_of_termon_style = true,
+                TalentEffect::RoseOfArachStyle => modifiers.rose_of_arach_style = true,
                 TalentEffect::WhistlingWindStyle => modifiers.whistling_wind_style = true,
                 TalentEffect::GravesendStyle => modifiers.gravesend_style = true,
                 TalentEffect::Barkskin | TalentEffect::Shillelagh | TalentEffect::SilentDefiance
@@ -5809,6 +5818,7 @@ fn build_combatant_profile(
                             choose_fumble: offhand_quality == WeaponMasterwork::FumbleChoice,
                             is_iron: player.offhand_iron_weapon,
                             ranged_styles: ranged_style_profile(player, &modifiers, offhand_preset),
+                            rose_of_arach: modifiers.rose_of_arach_style && is_hacking_melee_weapon(offhand_preset),
                             name: offhand_preset.name.clone(),
                             damage_expr: offhand_damage_expr,
                             damage_expr_cache: offhand_damage_expr_cache,
@@ -6098,6 +6108,7 @@ fn build_combatant_profile(
                 choose_fumble: quality == WeaponMasterwork::FumbleChoice,
                 is_iron: player.iron_weapon,
                 ranged_styles: ranged_style_profile(player, &modifiers, weapon_preset),
+                rose_of_arach: modifiers.rose_of_arach_style && is_hacking_melee_weapon(weapon_preset),
                 name: weapon_name,
                 damage_expr: weapon_damage,
                 damage_expr_cache,

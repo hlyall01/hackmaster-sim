@@ -455,6 +455,7 @@ pub enum TalentEffect {
     OnePathStyle,
     PilgrimsPathStyle,
     ReaperOfTermonStyle,
+    RoseOfArachStyle,
     WhistlingWindStyle,
     GravesendStyle,
     Barkskin,

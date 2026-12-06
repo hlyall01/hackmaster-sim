@@ -1,4 +1,4 @@
-//! Equipment and profile rules for the four trained weapon styles.
+//! Equipment and profile rules for trained weapon styles.
 use super::*;
 
 pub(super) fn is_evonia_primary(weapon: &WeaponPreset) -> bool {
@@ -81,6 +81,21 @@ pub(super) fn one_path_active(
         && effective_two_hand_grip(weapon, player.two_hand_grip)
 }
 
+pub(super) fn is_hacking_melee_weapon(weapon: &WeaponPreset) -> bool {
+    // Thrown weapons can also strike in melee when the target is within reach.
+    weapon.can_hack && weapon.group != WeaponGroup::Unarmed && !weapon_uses_projectiles(weapon)
+}
+
+fn has_hacking_melee_proficiency(context: &TalentContext<'_>) -> bool {
+    if has_weapon_matching(context, is_hacking_melee_weapon) {
+        return true;
+    }
+    let Some(catalog) = context.weapon_catalog else { return false };
+    context.proficiencies.iter().filter_map(|entry| weapon_group_from_str(entry)).any(|group| {
+        catalog.entries().iter().any(|weapon| weapon.group == group && is_hacking_melee_weapon(weapon))
+    })
+}
+
 pub(super) fn is_reaper_weapon(weapon: &WeaponPreset) -> bool {
     matches!(
         weapon.name.to_ascii_lowercase().as_str(),
@@ -110,6 +125,7 @@ pub(super) fn new_style_proficiency(id: &str, context: &TalentContext<'_>) -> Op
                 && has_weapon_matching(context, is_evonia_secondary)
         }
         TALENT_ID_ONE_PATH => has_weapon_matching(context, is_one_path_weapon),
+        TALENT_ID_ROSE_OF_ARACH => has_hacking_melee_proficiency(context),
         TALENT_ID_PILGRIMS_PATH => has_any_weapon_name_proficiency(context, &["Staff"]),
         TALENT_ID_REAPER_OF_TERMON => {
             has_any_weapon_name_proficiency(context, &["Scythe", "Sickle"])
@@ -178,6 +194,24 @@ pub(super) fn ranged_style_profile(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn rose_of_arach_requires_proficiency_with_a_hacking_melee_weapon() {
+        let weapons = crate::data::load_weapon_catalog("data/sim/weapons.json").unwrap();
+        let talents = crate::data::load_talents(crate::data::TALENTS_PATH).unwrap();
+        let spec = find_talent(&talents, TALENT_ID_ROSE_OF_ARACH).unwrap();
+        for (weapon, qualifies) in [
+            ("Hand axe", true), ("Longsword", true), ("Executioner's axe", true),
+            ("Large swords", true), ("Axes", true), ("Military pick", false), ("Hammer", false),
+            ("Spears", false), ("Shortbow", false), ("Claw", false),
+        ] {
+            let context = TalentContext {
+                age_years: 0, average_artistry_painting: false, level: 1, stats: &AbilitySet::default(),
+                talents: &[], proficiencies: &[weapon.to_string()], weapon_catalog: Some(&weapons),
+            };
+            assert_eq!(evaluate_talent_requirements(spec, &context).is_empty(), qualifies, "{weapon}");
+        }
+    }
+
     #[test]
     fn one_path_die_steps_preserve_counts_penetration_and_flat_modifiers() {
         assert_eq!(

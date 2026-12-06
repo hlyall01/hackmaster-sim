@@ -838,6 +838,15 @@
       ]
     },
     {
+      "id": "rose_of_arach",
+      "name": "Rose of Arach",
+      "description": "A bloom of red and a tear is shed. Requires proficiency with at least one hacking melee weapon. When a melee attack with a hacking weapon beats defense by 20 or more, it scores a critical hit with a maximum severity of 40. A traditional critical hit uses its normal severity and can still kill instantly at 41 or higher.",
+      "cost_bp": null,
+      "category": "Weapon Styles",
+      "max_rank": 1,
+      "effects": [{ "type": "rose_of_arach_style" }]
+    },
+    {
       "id": "reaper_of_termon",
       "name": "Reaper of Termon",
       "description": "Requires scythe or sickle proficiency. After critical severity is determined, double the number of extra critical damage dice. With Improved Critical for the wielded weapon, natural 18s also threaten critical hits; with Critical Mastery, natural 17s do as well. These rolls must still hit.",

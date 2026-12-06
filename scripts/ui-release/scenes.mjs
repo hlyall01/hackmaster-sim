@@ -84,6 +84,11 @@ export async function captureScenes(page, shot) {
       await capture('talent-search', 'Talents · search for Dodge', editor);
       if (searchY !== undefined) {
         await page.keyboard.press('Control+a');
+        await page.keyboard.type('Rose of Arach');
+      }
+      await capture('rose-of-arach', 'Talents · Rose of Arach', editor);
+      if (searchY !== undefined) {
+        await page.keyboard.press('Control+a');
         await page.keyboard.press('Backspace');
         await click(editor.x + 16, editor.y + 79);
       }

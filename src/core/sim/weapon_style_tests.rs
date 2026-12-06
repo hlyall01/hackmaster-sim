@@ -323,6 +323,91 @@ fn one_path_precise_piercing_called_shots_get_full_critical_dice() {
 }
 
 #[test]
+fn rose_of_arach_uses_the_hit_margin_and_caps_only_style_criticals() {
+    let attacker = fixture("rose_of_arach", "Hand axe", None, |p| {
+        p.talents.push(TalentSelection {
+            id: "improved_critical".into(), weapon: Some("Axes".into()), rank: 1,
+            ignore_level_requirement: false,
+        });
+    });
+    assert_eq!(attacker.sheet.offense.weapon.crit_min_roll, 19);
+
+    for counter in [false, true] {
+        let strike = |attacker, rng: &mut dyn rand::RngCore| {
+            let mut actors = [attacker, target()];
+            let mut rng = rng;
+            if counter {
+                let hit = resolve_style_strike(&mut actors, 0, 1, WeaponSlot::Primary, 1.0, 0.0, &mut rng).unwrap();
+                (hit.roll, hit.critical, actors[1].state.hp)
+            } else {
+                let hit = resolve_attack(&mut actors, 0, 1, 0, false, 1.0, AttackMode::Normal,
+                    WeaponSlot::Primary, 0.0, None, &mut rng);
+                (hit.roll, hit.critical, actors[1].state.hp)
+            }
+        };
+        // Fixed rolls of 1 give exactly the specified margin and one point of weapon damage.
+        for (margin, strength, expected) in [(19, 30, None), (20, 5, Some(26)), (20, 20, Some(40))] {
+            let mut attacker = attacker.clone();
+            attacker.sheet.offense.attack_bonus = margin;
+            attacker.sheet.offense.strength_damage = strength;
+            let weapon = Arc::make_mut(&mut attacker.sheet.offense.weapon);
+            weapon.damage_expr = "d4".into();
+            weapon.damage_expr_cache = DamageExprCache::new("d4");
+            let (roll, crit, hp) = strike(attacker, &mut rand::rngs::mock::StepRng::new(0, 0));
+            assert_eq!(roll.attack_total - roll.defense_total, margin);
+            assert_eq!(crit.as_ref().map(|c| c.severity), expected);
+            if let Some(crit) = crit {
+                assert_eq!(crit.extra_dice, if crit.severity == 40 { 4 } else { 3 });
+                assert_eq!(crit.trauma_seconds.is_some(), crit.severity == 40);
+                assert!(!crit.instant_kill && hp > 0);
+            }
+        }
+
+        // Both a natural 20 and a natural 19 from Improved Critical keep full severity.
+        let mut seen = [false; 2];
+        for seed in 0..1000 {
+            let mut attacker = attacker.clone();
+            attacker.sheet.offense.attack_bonus = 100;
+            let (roll, crit, hp) = strike(attacker, &mut StdRng::seed_from_u64(seed));
+            if roll.attack_total - roll.defense_total < 20 || roll.attack_die < 19 { continue; }
+            let crit = crit.unwrap();
+            assert!(crit.severity >= 41 && crit.instant_kill);
+            assert_eq!(hp, 0);
+            seen[usize::from(roll.attack_die >= 20)] = true;
+            if seen == [true, true] { break; }
+        }
+        assert_eq!(seen, [true, true]);
+    }
+}
+
+#[test]
+fn rose_of_arach_checks_the_striking_weapon_and_attack_mode() {
+    let mixed = fixture("rose_of_arach", "Military pick", Some("Sickle"), |p| {
+        p.offensive_dualwielding = true;
+    });
+    let thrown = fixture("rose_of_arach", "Throwing axe", None, |_| {});
+    let inactive = fixture("rose_of_arach", "Hand axe", None, |p| {
+        p.active_weapon_style_ids = Some(Vec::new());
+    });
+    for (mut actor, slot, ranged, expected) in [
+        (mixed.clone(), WeaponSlot::Primary, false, false),
+        (mixed, WeaponSlot::Secondary, false, true),
+        (thrown.clone(), WeaponSlot::Primary, false, true),
+        (thrown, WeaponSlot::Primary, true, false),
+        (inactive, WeaponSlot::Primary, false, false),
+    ] {
+        actor.sheet.offense.attack_bonus = 100;
+        if let Some(offhand) = &mut actor.sheet.offense.offhand {
+            offhand.attack_bonus = 100;
+        }
+        let hit = resolve_attack(&mut [actor, target()], 0, 1, 0, ranged, 1.0,
+            AttackMode::Normal, slot, 0.0, None, &mut rand::rngs::mock::StepRng::new(0, 0));
+        assert!(hit.hit && hit.roll.attack_total - hit.roll.defense_total >= 20);
+        assert_eq!(hit.critical.is_some(), expected);
+    }
+}
+
+#[test]
 fn reaper_critical_thresholds_require_the_matching_critical_talents() {
     for (talent, expected) in [
         (None, 20),

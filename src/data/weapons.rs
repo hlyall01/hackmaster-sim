@@ -121,6 +121,9 @@ fn weapon_catalog_from_entries(entries: Vec<WeaponJson>) -> Result<WeaponCatalog
             .range_bands_feet
             .as_deref()
             .and_then(parse_range_bands_feet);
+        let damage_type = entry.damage_type.unwrap_or_default().to_ascii_uppercase();
+        let can_hack = damage_type.contains('H');
+        let can_pierce = damage_type.contains('P');
         catalog.push(WeaponPreset {
             weight_lbs: entry.weight_lbs.unwrap_or(0.0),
             name: entry.name,
@@ -137,15 +140,9 @@ fn weapon_catalog_from_entries(entries: Vec<WeaponJson>) -> Result<WeaponCatalog
             reach_ft,
             range_bands_feet,
             armor_pen: entry.armor_penetration.unwrap_or(0),
-            can_hack_and_pierce: entry
-                .damage_type
-                .as_deref()
-                .is_some_and(|kind| kind.contains('H') && kind.contains('P')),
-            hacking_or_piercing: entry
-                .damage_type
-                .as_deref()
-                .map(is_hacking_or_piercing_type)
-                .unwrap_or(false),
+            can_hack,
+            can_hack_and_pierce: can_hack && can_pierce,
+            hacking_or_piercing: can_hack || can_pierce,
             defense_bonus_always: entry.defense_bonus_always.unwrap_or(false),
             size,
             handedness,
@@ -251,11 +248,6 @@ fn weapon_handedness_from_str(handedness: &str) -> Option<WeaponHandedness> {
         "2h" => Some(WeaponHandedness::TwoHanded),
         _ => None,
     }
-}
-
-fn is_hacking_or_piercing_type(damage_type: &str) -> bool {
-    let normalized = damage_type.to_ascii_uppercase();
-    normalized.contains('H') || normalized.contains('P')
 }
 
 fn parse_leading_number(value: &str) -> f32 {

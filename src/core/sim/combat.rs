@@ -898,6 +898,30 @@ pub(crate) struct CriticalEffect {
     pub instant_kill: bool,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum CriticalTrigger {
+    None,
+    Standard,
+    RoseOfArach,
+}
+
+impl CriticalTrigger {
+    fn for_attack(standard: bool, rose_of_arach: bool, margin: i32) -> Self {
+        if standard {
+            Self::Standard
+        } else if rose_of_arach && margin >= 20 {
+            Self::RoseOfArach
+        } else {
+            Self::None
+        }
+    }
+
+    fn effect(self, severity: i32) -> CriticalEffect {
+        let severity = if self == Self::RoseOfArach { severity.min(40) } else { severity };
+        critical_effect_for(severity)
+    }
+}
+
 pub(crate) fn critical_effect_for(severity: i32) -> CriticalEffect {
     let severity = severity.max(1);
     match severity {
@@ -2233,7 +2257,12 @@ fn resolve_counter_attack_with_rules<const STYLES: bool>(
     let mut shield_damage_breakdown = None;
     let mut assassination = None;
     let mut critical = None;
-    let crit_trigger = force_critical || (allow_critical && attack_first >= crit_min_roll);
+    let crit_trigger = CriticalTrigger::for_attack(
+        force_critical || (allow_critical && attack_first >= crit_min_roll),
+        allow_critical && weapon_profile.as_ref().is_some_and(|weapon| weapon.rose_of_arach),
+        attack_roll - defense_roll,
+    );
+    let is_critical = crit_trigger != CriticalTrigger::None;
     let iron_multiplier = combatants[defender_idx].iron_dice_multiplier(
         weapon_profile.as_ref().is_some_and(|w| w.is_iron));
 
@@ -2254,7 +2283,7 @@ fn resolve_counter_attack_with_rules<const STYLES: bool>(
             }
         };
         let mut rolled_damage = roll(rng);
-        if !average_damage && crit_trigger && defender_rules.has(StatIdI32::FlagDefiant) {
+        if !average_damage && is_critical && defender_rules.has(StatIdI32::FlagDefiant) {
             rolled_damage = rolled_damage.min(roll(rng));
         }
         let mut raw = rolled_damage + strength_damage + damage_penalty;
@@ -2277,7 +2306,7 @@ fn resolve_counter_attack_with_rules<const STYLES: bool>(
             armor_dr.max(0)
         };
         let mut crit_trauma_seconds = None;
-        if crit_trigger || attacker_hobbler {
+        if is_critical || attacker_hobbler {
             let reaper_multiplier = reaper_extra_dice_multiplier(attacker_rules, weapon_profile.as_deref());
             let defender = &combatants[defender_idx];
             let defender_crit_severity_reduction = defender.apply_i32(StatIdI32::IncomingCritSeverityReduction, 0).max(0)
@@ -2289,8 +2318,8 @@ fn resolve_counter_attack_with_rules<const STYLES: bool>(
                 - defender_crit_severity_reduction)
                 .max(1);
             let mut effect = apply_ancillary_critical_immunity(
-                critical_effect_for(severity),
-                crit_trigger
+                crit_trigger.effect(severity),
+                is_critical
                     && attacker_weapon_hacking_or_piercing
                     && defender_ignore_ancillary_crit_effects,
             );
@@ -2958,7 +2987,7 @@ fn resolve_attack_with_rules<const STYLES: bool>(
             crit_min_roll = crit_min_roll.min(ranged_min);
         }
     }
-    let crit_trigger = attack_first >= crit_min_roll;
+    let traditional_crit = attack_first >= crit_min_roll;
     let mut counter_attack = None;
 
     let mut attack_hits = if attacker_called_shot {
@@ -2968,7 +2997,7 @@ fn resolve_attack_with_rules<const STYLES: bool>(
     };
     let mut called_shot_precise_hit =
         attacker_called_shot && attack_roll >= called_shot_precision_target;
-    if crit_trigger && defense_first == 20 {
+    if traditional_crit && defense_first == 20 {
         if defense_roll > attack_roll {
             attack_hits = false;
             called_shot_precise_hit = false;
@@ -2991,9 +3020,13 @@ fn resolve_attack_with_rules<const STYLES: bool>(
             called_shot_precise_hit = false;
         }
     }
-    let crit_trigger = crit_trigger
-        || (called_shot_precise_hit
-            && attacker_rules.has(StatIdI32::FlagOnePathPiercingStyle));
+    let crit_trigger = CriticalTrigger::for_attack(
+        traditional_crit
+            || (called_shot_precise_hit && attacker_rules.has(StatIdI32::FlagOnePathPiercingStyle)),
+        !is_ranged && weapon.rose_of_arach,
+        attack_roll - defense_roll,
+    );
+    let is_critical = crit_trigger != CriticalTrigger::None;
     let precognition_triggered = attack_hits
         && !is_ranged
         && combatants[defender_idx].sheet.defense.precognition
@@ -3020,7 +3053,7 @@ fn resolve_attack_with_rules<const STYLES: bool>(
         hit = true;
         let mut rolled_damage = roll_mounted_weapon_damage_with_multiplier(
             &weapon, mounted_plan, use_jab, false, iron_multiplier, average_damage, rng);
-        if !average_damage && crit_trigger && defender_rules.has(StatIdI32::FlagDefiant) {
+        if !average_damage && is_critical && defender_rules.has(StatIdI32::FlagDefiant) {
             rolled_damage = rolled_damage.min(roll_mounted_weapon_damage_with_multiplier(
                 &weapon, mounted_plan, use_jab, false, iron_multiplier, average_damage, rng));
         }
@@ -3082,7 +3115,7 @@ fn resolve_attack_with_rules<const STYLES: bool>(
             let mut crit_effect = None;
             let mut crit_extra_damage = 0;
             let mut crit_trauma_seconds = None;
-            if crit_trigger || attacker_hobbler {
+            if is_critical || attacker_hobbler {
                 let reaper_multiplier = reaper_extra_dice_multiplier(attacker_rules, Some(&weapon));
                 let defender = &combatants[defender_idx];
                 let defender_crit_severity_reduction = defender.apply_i32(StatIdI32::IncomingCritSeverityReduction, 0).max(0)
@@ -3102,8 +3135,8 @@ fn resolve_attack_with_rules<const STYLES: bool>(
                 } - defender_crit_severity_reduction)
                     .max(1);
                 let mut effect = apply_ancillary_critical_immunity(
-                    critical_effect_for(severity),
-                    crit_trigger
+                    crit_trigger.effect(severity),
+                    is_critical
                         && weapon.hacking_or_piercing
                         && defender_ignore_ancillary_crit_effects,
                 );
