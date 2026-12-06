@@ -1,5 +1,14 @@
 # Knight Requirements and Restrictions
 
+## Intimidate Adversary
+- Requires Inspire Others.
+- Sentient opponents within 10 feet suffer -2 to attack rolls, saving throws,
+  fatigue checks, and morale checks.
+- Simulator scope: all combatants count as sentient. A living enemy with the
+  talent applies the attack and saving-throw penalty while in range; overlapping
+  auras apply the penalty once. Fatigue checks and morale checks are not yet
+  simulated. Spell-fatigue duration and trauma rolls are separate mechanics.
+
 ## Requirements
 - Alignment must be Lawful.
 - Strength 12+.

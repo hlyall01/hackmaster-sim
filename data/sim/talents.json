@@ -116,7 +116,7 @@
     {
       "id": "gravesend",
       "name": "Gravesend",
-      "description": "Requires proficiency in at least one bow or crossbow. The farther the target, the closer their doom. Aim 5 additional seconds to invert the ranged attack chart categories. Aim 10 additional seconds total to also gain +2 attack and ignore armor DR. Aim 20 additional seconds total to also make the target automatically fail a Trauma save when damage exceeds its Threshold of Pain.",
+      "description": "Requires proficiency in at least one bow or crossbow. The farther the target, the closer their doom. Aim 5 additional seconds to invert the ranged attack chart categories. Aim 10 additional seconds total to also gain +2 attack and ignore armor DR. Aim 20 additional seconds total to also make the target automatically fail a Trauma save when a positive wound meets or exceeds its Threshold of Pain.",
       "cost_bp": 10,
       "category": "Weapon Styles",
       "max_rank": 1,

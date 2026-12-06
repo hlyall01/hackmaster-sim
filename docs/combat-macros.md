@@ -1,0 +1,26 @@
+# Combat macros
+
+Open **Customize → Tools → Macros** for either character. Attack, Defence and Damage copy labelled Roll20 inline rolls. This is a manual table-play session; it does not advance the simulator or edit the character.
+
+The macro tab starts at 100% size. Hold **Ctrl** and scroll over the tab to zoom text and controls in or out (50–250%). Each character's tab remembers the zoom while the GUI is open. Roll buttons stack vertically in narrow windows; ordinary scrolling scrolls the tab.
+
+- Left-click a manoeuvre to add it; right-click removes one. Delete also removes a focused manoeuvre. Aggressive Attack and Charge do not stack with themselves.
+- Give Ground and Scamper Back accumulate attack penalties independently of the next defence bonus. Tactical Move expires on Attack. Copying a roll consumes only the relevant pending effects.
+- Defensive fighting remains selected. Switching stance preserves the attack penalty already owed, including Combat Expertise/Duelist reductions.
+- Two-handed grips and defensive dual wielding have a manual **between attacks -4** toggle. It lowers melee Defence by 4 while selected; copying rolls leaves it unchanged. It starts off and resets off with **Reset combat**. Weapons with an always-active defence bonus retain it.
+- **Damage options** lists full rolls as radio buttons, generated from the resolved character's rules: normal damage, close-hit replacement pools, and opening-engagement extra weapon dice. Jab and mounted damage follow the current attack setup. Choose after seeing the attack result; selection resets for the next attack. The UI contains no talent-specific buttons or hardcoded dice pools.
+- Armeroci Pole's opening-engagement effect adds a weapon die: a 2d10p weapon becomes 3d10p, retaining its flat bonuses once. The extra-die count comes from the talent effect, and uses the simulator's dice selection and penetration rules. With Rohavalan Bridge active, the close-hit option uses its 2d4p pool for margin <10, replacing the entire weapon expression and excluding its built-in two-handed +3. Strength, mastery, material and other damage modifiers still apply.
+- Labels are specific to each roll. Jab labels Damage only. Defensive fighting does not change damage or disable penetration, including Rohavalan damage, under the table rule.
+- Selecting Jab refreshes the damage preview immediately. Spears with a listed Jab damage pool retain that full pool and their damage bonuses, but the dice do not penetrate.
+- Rohavalan's Jab close hit uses **1d4 without penetration**, plus applicable damage bonuses. Replacement effects can declare a separate `jab_expr` in talent data; the simulator and macros share the replacement-pool, penetration and bonus resolution.
+- Power Attack is a persistent toggle beside the attack controls, available with the talent, Strength 13+, and a qualifying selected melee weapon. Click to turn it on/off; right-click also turns it off. Copying Attack or Damage leaves it selected. It removes positive INT/DEX attack bonuses and doubles only the Strength damage component, using the character resolver.
+- Charge's defence penalty lasts five game seconds. Use **Charge: 5s elapsed** (or right-click Charge) to clear it. There is no real-time countdown.
+- **Undo**, **Copy last again** and **Reset combat** handle corrections. Each character has separate session state; sessions last while the GUI is open.
+- The **Weapon style** dropdown lists learned styles, with incompatible styles disabled, plus **No weapon style** and legal style combinations. Selection applies to this character's macro session and refreshes all rolls and damage options immediately. Undo restores the previous selection; Reset combat returns to the character's saved default.
+- Other macro controls are buttons or radio buttons. Base values use the existing character resolver, including applicable equipment, abilities, mastery, talents, styles, spell effects and mounted damage. Conditional tabletop events still need the relevant controls or Extra modifiers.
+
+Aggressive Attack is also implemented in simulation: +5 Attack, −2 to the next Defence, and half damage before shield/armour reduction against an actual Give Ground or Scamper Back reaction. It excludes incompatible manoeuvres and blocks retreat/aiming manoeuvres until the next attack opportunity. Project Confidence raises the bonus to +6 and prevents Give Ground from halving damage; Scamper Back still halves it. Aggressive attacks are identified in combat logs.
+
+The macro tab's target-reaction radios apply the same Aggressive Attack damage rule. Expanded penetration and “lower of” weapon dice are translated into Roll20 expressions rather than replaced with ordinary dice.
+
+Rolls and damage options are recalculated from the current character, equipment, styles, target and macro controls. There is no saved damage formula or cached character profile. Attack retains only a pending one-shot Aggressive Attack effect for Damage; Defence does not consume it, while Damage or a new Attack does. It uses current damage and current Project Confidence eligibility. Undo restores that pending effect. **Copy last again** intentionally repeats the exact previously copied text without changing state.
