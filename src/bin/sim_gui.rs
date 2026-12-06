@@ -182,6 +182,20 @@ const WEAPON_GROUP_LABELS: [&str; 13] = [
     "Spears",
 ];
 
+struct TalentFilter {
+    category: String,
+    search: String,
+}
+
+impl Default for TalentFilter {
+    fn default() -> Self {
+        Self {
+            category: TALENT_TAB_ALL.to_owned(),
+            search: String::new(),
+        }
+    }
+}
+
 struct SimGuiApp {
     #[cfg(target_arch = "wasm32")]
     cloud: cloud::CloudState,
@@ -215,7 +229,7 @@ struct SimGuiApp {
     show_player_editor: [bool; 2],
     player_editor_tabs: [PlayerEditorTab; 2],
     fighter_tools: [FighterTool; 2],
-    talent_category_tabs: [String; 2],
+    talent_filters: [TalentFilter; 2],
     last_screen_size: egui::Vec2,
     bulk_runs: u32,
     bulk_seed: u64,
@@ -382,7 +396,7 @@ impl SimGuiApp {
             show_player_editor: [false, false],
             player_editor_tabs: [PlayerEditorTab::Core, PlayerEditorTab::Core],
             fighter_tools: [FighterTool::DpsTest; 2],
-            talent_category_tabs: [TALENT_TAB_ALL.to_string(), TALENT_TAB_ALL.to_string()],
+            talent_filters: Default::default(),
             last_screen_size: egui::vec2(0.0, 0.0),
             bulk_runs: 1000,
             bulk_seed: 1,
@@ -1801,7 +1815,7 @@ impl SimGuiApp {
                         &mut self.job_message,
                         &mut self.player_editor_tabs[idx],
                         &mut self.fighter_tools[idx],
-                        &mut self.talent_category_tabs[idx],
+                        &mut self.talent_filters[idx],
                         damage_plot_iterations,
                         damage_roll_plot,
                         &mut plot_request,
@@ -3989,7 +4003,7 @@ fn render_player_editor(
     preset_message: &mut Option<String>,
     active_tab: &mut PlayerEditorTab,
     fighter_tool: &mut FighterTool,
-    talent_category_tab: &mut String,
+    talent_filter: &mut TalentFilter,
     damage_plot_iterations: &mut String,
     damage_roll_plot: &mut Option<DamageRollPlotData>,
     plot_request: &mut Option<usize>,
@@ -4738,25 +4752,22 @@ fn render_player_editor(
                 ui.add(egui::Slider::new(&mut player.move_speed, 0.0..=40.0).step_by(5.0));
             });
             ui.separator();
-            if !race_catalog.is_empty() {
-                render_race_selector(ui, id_prefix, player, race_catalog, talent_catalog);
-                if let Some(race) = race_for_player(player, race_catalog) {
-                    ui.label(format!(
-                        "Base HP {} | {}",
-                        race.base_hp,
-                        race_adjustment_summary(race)
-                    ));
-                    egui::CollapsingHeader::new("Race details")
-                        .id_source(format!("{id_prefix}_race_details"))
-                        .show(ui, |ui| {
-                            if !race.description.is_empty() { ui.label(&race.description); }
-                            if !race.plural.is_empty() { ui.label(format!("Plural: {}", race.plural)); }
-                            if !race.other_names.is_empty() { ui.label(format!("Also known as: {}", race.other_names.join(", "))); }
-                            if !race.native_languages.is_empty() { ui.label(format!("Native languages: {}", race.native_languages.join(", "))); }
-                            for pro in &race.pros { ui.label(format!("+ {pro}")); }
-                            for con in &race.cons { ui.label(format!("• {con}")); }
-                        });
-                }
+            if let Some(race) = race_for_player(player, race_catalog) {
+                ui.label(format!(
+                    "Base HP {} | {}",
+                    race.base_hp,
+                    race_adjustment_summary(race)
+                ));
+                egui::CollapsingHeader::new("Race details")
+                    .id_source(format!("{id_prefix}_race_details"))
+                    .show(ui, |ui| {
+                        if !race.description.is_empty() { ui.label(&race.description); }
+                        if !race.plural.is_empty() { ui.label(format!("Plural: {}", race.plural)); }
+                        if !race.other_names.is_empty() { ui.label(format!("Also known as: {}", race.other_names.join(", "))); }
+                        if !race.native_languages.is_empty() { ui.label(format!("Native languages: {}", race.native_languages.join(", "))); }
+                        for pro in &race.pros { ui.label(format!("+ {pro}")); }
+                        for con in &race.cons { ui.label(format!("• {con}")); }
+                    });
                 if !npc_active {
                     ui.separator();
                 }
@@ -4803,26 +4814,22 @@ fn render_player_editor(
             if npc_active {
                 ui.label("Disabled while NPC preset is active.");
             }
-            if !race_catalog.is_empty() {
-                render_race_selector(ui, id_prefix, player, race_catalog, talent_catalog);
-                if !npc_active {
-                    ui.separator();
-                }
-            }
-            ui.label("Current talents");
-            let mut current_talents: Vec<String> = player
-                .talents
-                .iter()
-                .map(|selection| talent_display_label(selection, talent_catalog))
-                .collect();
-            if current_talents.is_empty() {
-                ui.label("None");
-            } else {
-                current_talents.sort();
-                for label in current_talents {
-                    ui.label(label);
-                }
-            }
+            egui::CollapsingHeader::new(format!("Current talents ({})", player.talents.len()))
+                .id_source((id_prefix, "current_talents"))
+                .default_open(false)
+                .show(ui, |ui| {
+                    let mut labels: Vec<_> = player.talents.iter()
+                        .map(|selection| talent_display_label(selection, talent_catalog))
+                        .collect();
+                    if labels.is_empty() {
+                        ui.label("None");
+                    } else {
+                        labels.sort();
+                        for label in labels {
+                            ui.label(label);
+                        }
+                    }
+                });
             if !npc_active {
                 ui.separator();
             }
@@ -4835,7 +4842,7 @@ fn render_player_editor(
                     weapon_catalog,
                     race_catalog,
                     talent_catalog,
-                    talent_category_tab,
+                    talent_filter,
                 );
             });
         }
@@ -6245,13 +6252,20 @@ fn render_talent_selector(
     weapon_catalog: &WeaponCatalog,
     race_catalog: &[RaceSpec],
     talent_catalog: &TalentCatalog,
-    active_category: &mut String,
+    filter: &mut TalentFilter,
 ) {
     if talent_catalog.is_empty() {
         ui.label("No talents loaded.");
         return;
     }
 
+    let active_category = &mut filter.category;
+    ui.horizontal(|ui| {
+        let label = ui.label("Search talents");
+        ui.text_edit_singleline(&mut filter.search).labelled_by(label.id);
+    });
+    let query = filter.search.trim().to_lowercase();
+    let matches = |name: &str| query.is_empty() || name.to_lowercase().contains(&query);
     let active_race = race_for_player(player, race_catalog);
     let mut categories: BTreeMap<&str, Vec<&TalentSpec>> = BTreeMap::new();
     for spec in talent_catalog.entries() {
@@ -6263,15 +6277,17 @@ fn render_talent_selector(
         } else {
             spec.category.as_str()
         };
-        categories
-            .entry(category)
-            .or_default()
-            .push(spec);
+        let entries = categories.entry(category).or_default();
+        if matches(&spec.name) {
+            entries.push(spec);
+        }
     }
-    categories
-        .entry(TALENT_TAB_RACIALS)
-        .or_default();
+    categories.entry(TALENT_TAB_RACIALS).or_default();
     let total_count: usize = categories.values().map(Vec::len).sum();
+    let mut learned: Vec<_> = player.talents.iter().enumerate()
+        .map(|(index, selection)| (talent_display_label(selection, talent_catalog), index))
+        .filter(|(label, _)| matches(label))
+        .collect();
 
     if active_category != TALENT_TAB_ALL
         && active_category != TALENT_TAB_LEARNED
@@ -6290,7 +6306,7 @@ fn render_talent_selector(
             active_category.clear();
             active_category.push_str(TALENT_TAB_ALL);
         }
-        let learned_label = format!("{TALENT_TAB_LEARNED} ({})", player.talents.len());
+        let learned_label = format!("{TALENT_TAB_LEARNED} ({})", learned.len());
         if ui
             .selectable_label(
                 active_category.as_str() == TALENT_TAB_LEARNED,
@@ -6334,32 +6350,30 @@ fn render_talent_selector(
         .unwrap_or(WEAPON_GROUP_LABELS[0]);
 
     if active_category.as_str() == TALENT_TAB_LEARNED {
-        if player.talents.is_empty() {
-            ui.label("No learned talents.");
-        } else {
-            let mut learned_talents: Vec<(String, usize)> = player
-                .talents
-                .iter()
-                .enumerate()
-                .map(|(index, selection)| (talent_display_label(selection, talent_catalog), index))
-                .collect();
-            learned_talents.sort_by(|left, right| left.0.cmp(&right.0));
-            for (label, index) in learned_talents {
-                ui.horizontal(|ui| {
-                    if ui.button("Remove").clicked() {
-                        remove_queue.push(index);
-                    }
-                    ui.label(label);
-                });
-            }
+        if learned.is_empty() {
+            ui.label(if query.is_empty() { "No learned talents." } else { "No matching talents." });
         }
-    } else if active_category.as_str() == TALENT_TAB_ALL {
-        for (category, specs) in &categories {
-            if specs.is_empty() {
+        learned.sort_by(|left, right| left.0.cmp(&right.0));
+        for (label, index) in learned {
+            ui.horizontal(|ui| {
+                if ui.button("Remove").clicked() {
+                    remove_queue.push(index);
+                }
+                ui.label(label);
+            });
+        }
+    } else {
+        let show_all = active_category.as_str() == TALENT_TAB_ALL;
+        let mut any_match = false;
+        for (category, specs) in categories {
+            if specs.is_empty() || (!show_all && active_category.as_str() != category) {
                 continue;
             }
-            ui.separator();
-            ui.label(*category);
+            any_match = true;
+            if show_all {
+                ui.separator();
+                ui.label(category);
+            }
             for spec in specs {
                 render_talent_entry(
                     ui,
@@ -6375,28 +6389,17 @@ fn render_talent_selector(
                 );
             }
         }
-    } else if let Some((name, specs)) = categories.get_key_value(active_category.as_str())
-    {
-        if *name == TALENT_TAB_RACIALS && specs.is_empty() {
-            if active_race.is_some() {
-                ui.label("No racial talents available for the selected race.");
+        if !any_match {
+            let message = if query.is_empty() && active_category.as_str() == TALENT_TAB_RACIALS {
+                if active_race.is_some() {
+                    "No racial talents available for the selected race."
+                } else {
+                    "Select a race in Core to view racial talents."
+                }
             } else {
-                ui.label("Select a race to view racial talents.");
-            }
-        }
-        for spec in specs {
-            render_talent_entry(
-                ui,
-                id_prefix,
-                player,
-                default_group,
-                weapon_catalog,
-                talent_catalog,
-                spec,
-                &context,
-                &mut add_queue,
-                &mut remove_queue,
-            );
+                "No matching talents."
+            };
+            ui.label(message);
         }
     }
 

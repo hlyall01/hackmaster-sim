@@ -65,6 +65,30 @@ export async function captureScenes(page, shot) {
       ['Talents',legacy?395:288], ['Spells',legacy?445:338], ['Derived',legacy?503:393]]) {
     await primary(x,title);
     await capture(title.toLowerCase().replaceAll(' ', '-'), title, editor);
+    if (title === 'Talents') {
+      // The previous release has no search box and already shows all learned talents.
+      const searchX = editor.x + 180;
+      let searchY;
+      for (let y = editor.y + 107; y <= editor.y + 164; y += 5) {
+        await page.mouse.move(searchX, y);
+        await wait(50);
+        if (await page.evaluate(() => document.body.style.cursor === 'text')) {
+          searchY = y;
+          break;
+        }
+      }
+      if (searchY !== undefined) {
+        await click(searchX, searchY);
+        await page.keyboard.type('dodge');
+      }
+      await capture('talent-search', 'Talents · search for Dodge', editor);
+      if (searchY !== undefined) {
+        await page.keyboard.press('Control+a');
+        await page.keyboard.press('Backspace');
+        await click(editor.x + 16, editor.y + 79);
+      }
+      await capture('current-talents', 'Talents · expanded current talents', editor);
+    }
     if (title === 'Misc') {
       await page.mouse.move(editor.x+225,editor.y+350);
       await page.mouse.wheel(0,4000);

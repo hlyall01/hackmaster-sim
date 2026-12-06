@@ -306,6 +306,76 @@ fn wren_power_attack_refreshes_damage_after_a_previous_attack() {
 }
 
 #[test]
+fn talent_search_and_current_talents_work_independently_for_each_fighter() {
+    let mut app = SimGuiApp::new();
+    app.talent_catalog = Catalog::new(app.talent_catalog.entries().iter()
+        .filter(|talent| matches!(talent.id.as_str(), "hit_point_bonus" | "tough_as_nails"))
+        .cloned().collect());
+    app.player_editor_tabs = [PlayerEditorTab::Talents; 2];
+    for player in &mut app.players {
+        player.npc_preset = None;
+        player.talents = vec![
+            TalentSelection { id: "tough_as_nails".into(), rank: 1, weapon: None, ignore_level_requirement: false },
+            TalentSelection { id: "hit_point_bonus".into(), rank: 2, weapon: None, ignore_level_requirement: false },
+        ];
+    }
+    let ctx = egui::Context::default();
+    ctx.style_mut(|s| s.animation_time = 0.0);
+    let draw = |app: &mut SimGuiApp, slot: usize, events| {
+        app.show_player_editor = [slot == 0, slot == 1];
+        ctx.run(egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(1280.0, 900.0))),
+            events, ..Default::default()
+        }, |ctx| app.show(ctx))
+    };
+    let find = |out: &egui::FullOutput, text: &str| {
+        out.shapes.iter().find_map(|s| match &s.shape {
+            egui::Shape::Text(t) if t.galley.text() == text => Some(Rect::from_min_size(t.pos, t.galley.size())),
+            _ => None,
+        })
+    };
+    let click = |app: &mut SimGuiApp, pos| {
+        for pressed in [true, false] {
+            draw(app, 0, vec![egui::Event::PointerMoved(pos), egui::Event::PointerButton {
+                pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default(),
+            }]);
+        }
+        draw(app, 0, vec![])
+    };
+
+    draw(&mut app, 0, vec![]);
+    let out = draw(&mut app, 0, vec![]);
+    assert!(find(&out, "Race").is_none());
+    assert!(find(&out, "Hit Point Bonus (rank 2)").is_none());
+    let search = find(&out, "Search talents").unwrap();
+    click(&mut app, search.right_center() + egui::vec2(25.0, 0.0));
+    let out = draw(&mut app, 0, vec![egui::Event::Text("  pOiNt  ".into())]);
+    assert!(find(&out, "Hit Point Bonus").is_some());
+    assert!(find(&out, "Tough as Nails").is_none());
+    let out = click(&mut app, find(&out, "Current talents (2)").unwrap().center());
+    assert!(find(&out, "Hit Point Bonus (rank 2)").is_some());
+    assert!(find(&out, "Tough as Nails").is_some());
+    draw(&mut app, 1, vec![]);
+    let other = draw(&mut app, 1, vec![]);
+    assert!(find(&other, "Tough as Nails").is_some());
+    assert!(find(&other, "Hit Point Bonus (rank 2)").is_none());
+    let out = draw(&mut app, 0, vec![]);
+    let out = click(&mut app, find(&out, "Current talents (2)").unwrap().center());
+    assert!(find(&out, "Tough as Nails").is_none());
+    let out = click(&mut app, find(&out, "Learned Talents (1)").unwrap().center());
+    assert!(find(&out, "Hit Point Bonus (rank 2)").is_some());
+    let out = click(&mut app, find(&out, "Remove").unwrap().center());
+    assert!(find(&out, "No matching talents.").is_some());
+    assert_eq!(app.players[0].talents[0].id, "tough_as_nails");
+    assert_eq!(app.players[0].talents.len(), 1);
+
+    app.player_editor_tabs[1] = PlayerEditorTab::Misc;
+    assert!(find(&draw(&mut app, 1, vec![]), "Race").is_none());
+    app.player_editor_tabs[1] = PlayerEditorTab::Core;
+    assert!(find(&draw(&mut app, 1, vec![]), "Race").is_some());
+}
+
+#[test]
 fn all_gui_sections_render_and_tessellate() {
     let mut app = SimGuiApp::new();
     let ctx = egui::Context::default();
