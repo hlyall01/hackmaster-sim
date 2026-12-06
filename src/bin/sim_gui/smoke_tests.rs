@@ -231,6 +231,27 @@ fn npc_mode_requires_a_blank_preset_and_updates_the_core_editor() {
 }
 
 #[test]
+fn wren_hasta_jab_uses_two_hand_grip_speed_penalty() {
+    let presets = data::load_fighter_presets("data/sim/fighter_presets.json").unwrap();
+    let wren = presets.entries().iter().find(|p| p.name == "Wren").unwrap();
+    let mut app = SimGuiApp::new();
+    app.apply_default_fighter_preset(0, "Wren", Some(wren));
+
+    for (two_hand_grip, jab, expected_speed) in [
+        (false, true, 4.0), // Hasta and shield
+        (true, false, 9.0),
+        (true, true, 6.0),
+    ] {
+        app.players[0].two_hand_grip = two_hand_grip;
+        app.players[0].use_jab = jab;
+        app.reset_positions();
+        let weapon = &app.sim.combatants[0].sheet.offense.weapon;
+        assert_eq!(weapon.use_jab, jab);
+        assert_eq!(weapon.speed, expected_speed, "two_hand_grip={two_hand_grip}, jab={jab}");
+    }
+}
+
+#[test]
 fn wren_power_attack_refreshes_damage_after_a_previous_attack() {
     use game_logic::roll_macros::{MacroSession, Modifier, RollKind};
     let mut app = SimGuiApp::new();

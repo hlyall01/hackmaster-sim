@@ -5253,11 +5253,9 @@ fn build_combatant_profile(
         .as_ref()
         .map(|weapon| weapon.name.clone())
         .unwrap_or_else(|| "Unarmed".to_string());
-    let base_weapon_speed = character
-        .equipment
-        .weapon
-        .as_ref()
-        .map(|weapon| weapon.speed)
+    let jab_speed = weapon_preset.jab_speed.filter(|_| player.use_jab);
+    let base_weapon_speed = jab_speed
+        .or_else(|| character.equipment.weapon.as_ref().map(|weapon| weapon.speed))
         .unwrap_or(10.0);
     if let Some(speed_mod) = npc_preset.and_then(|preset| preset.speed_mod) {
         derived.speed_mod = speed_mod;
@@ -5321,7 +5319,7 @@ fn build_combatant_profile(
         effective_two_hand_grip_with_modifiers(player, weapon_preset, &modifiers);
     let two_hand_damage_bonus = two_hand_damage_bonus(weapon_preset, effective_two_hand);
     let two_hand_speed_penalty = two_hand_speed_penalty(weapon_preset, effective_two_hand);
-    let use_jab = player.use_jab && weapon_preset.jab_speed.is_some();
+    let use_jab = jab_speed.is_some();
     let min_speed = weapon_preset.size.min_speed();
     let has_shield = character.equipment.shield.is_some();
     let armeroci_pole_active = armeroci_pole_style_active(&modifiers, weapon_preset)
@@ -5479,20 +5477,6 @@ fn build_combatant_profile(
             .min(player.mastery(WeaponGroup::Shields).speed) as f32
     } else {
         mastery_for_weapon(player, weapon_preset).speed as f32
-    };
-    let jab_speed = (weapon_preset.jab_speed.unwrap_or(base_weapon_speed) + speed_mod
-        - speed_mastery
-        + free_hand_speed_bonus
-        + armeroci_speed_penalty
-        + falling_sun_speed_penalty
-        + modifiers.weapon_speed_bonus_for_weapon(weapon_id) as f32
-        + weapon_speed_flat_bonus)
-        .max(min_speed);
-    let jab_speed = (jab_speed * speed_multiplier).max(min_speed * min_speed_multiplier);
-    let jab_speed = if speed_rounds_up {
-        jab_speed.ceil()
-    } else {
-        jab_speed
     };
     let jab_special_expr = if use_jab {
         weapon_preset.jab_special_expr.clone()
@@ -5685,14 +5669,7 @@ fn build_combatant_profile(
     let strength_damage = damage_breakdown.additive_total() as i32;
 
     let weapon_speed = if let Some(speed_mod) = npc_preset.and_then(|preset| preset.speed_mod) {
-        let base = if use_jab {
-            weapon_preset.jab_speed.unwrap_or(base_weapon_speed)
-        } else {
-            base_weapon_speed
-        };
-        (base + speed_mod as f32).max(min_speed)
-    } else if use_jab {
-        jab_speed
+        (base_weapon_speed + speed_mod as f32).max(min_speed)
     } else {
         let speed = (base_weapon_speed + two_hand_speed_penalty + speed_mod - speed_mastery
             + free_hand_speed_bonus
