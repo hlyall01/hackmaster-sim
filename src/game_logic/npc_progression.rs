@@ -2,7 +2,9 @@ use super::{MASTERY_GROUPS, PlayerConfig, normalized_group_mastery};
 use crate::character::{MasteryState, Progression, ProgressionTier};
 use serde::{Deserialize, Serialize};
 mod abilities;
+mod talent_spending;
 pub use abilities::{AbilityChoice, AbilityQuality, ability_archetypes};
+pub use talent_spending::{NpcTalentRules, SpendingHistory};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NpcMode {
@@ -11,6 +13,8 @@ pub struct NpcMode {
     pub starting: AbilityChoice,
     pub separate_progression: Option<AbilityChoice>,
     pub looks_roll: u8,
+    #[serde(default, skip_serializing_if = "SpendingHistory::is_empty")]
+    pub spending: SpendingHistory,
 }
 
 impl Default for NpcMode {
@@ -23,6 +27,7 @@ impl Default for NpcMode {
             starting: AbilityChoice::default(),
             separate_progression: None,
             looks_roll: (0..3).map(|_| rng.gen_range(1u8..=6)).sum(),
+            spending: Default::default(),
         }
     }
 }
@@ -120,11 +125,13 @@ impl NpcMode {
 
 impl PlayerConfig {
     pub fn apply_npc_progression(&mut self, races: &[super::RaceSpec]) {
-        let Some(mode) = &self.npc_mode else { return };
+        let Some(mode) = &mut self.npc_mode else { return };
+        mode.spending.trim_to_level(self.level, &mut self.talents);
         if let Some(progression) = mode.advancement(self.level) {
             self.progression = progression;
         }
-        self.apply_weapon_skill(mode.weapon_skill);
+        let weapon_skill = mode.weapon_skill;
+        self.apply_weapon_skill(weapon_skill);
         self.apply_npc_abilities(races);
     }
 

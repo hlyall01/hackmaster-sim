@@ -66,6 +66,15 @@ Saved fighter/tactical presets are kept outside build output, under
 and legacy `data/*.json` simulator aliases remain supported. Missing catalog
 files have bundled defaults; spell definitions are currently embedded at build time.
 
+In the Core editor, enable **NPC Mode** and click **Spend talent points** to buy
+nonmagical talents for the NPC's opening equipment, abilities, and combat maneuvers.
+The receipt groups repeated ranks and shows banked BP. Weapon styles and proficiencies
+spend no BP in this calculation.
+Edit [the spending rules](data/sim/npc_talent_spending.json) to change the BP
+grants, profiles, thresholds, or purchase order. Desktop reads the file on each
+click. The browser build bundles the same JSON. Starting ability quality sets
+the level 1 grant. A separate progression quality, when selected, sets later grants.
+
 The separate campaign, autobattler, squad, browser-demo and weapon-plotter apps
 have been retired. Their dependencies and runtime content are no longer built
 or packaged. Simulator plots, combat rules and NPC/fighter data remain.

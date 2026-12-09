@@ -167,6 +167,7 @@ fn npc_mode_requires_a_blank_preset_and_updates_the_core_editor() {
     let out = draw(&mut app, vec![]);
     check_columns(&out);
     let toggle = locate(&out, "NPC Mode").unwrap().center();
+    assert!(locate(&out, "Spend talent points").is_none());
     assert!(app.players[0].fighter_preset.is_some());
     click(&mut app, toggle);
     assert!(app.players[0].npc_mode.is_none());
@@ -225,7 +226,15 @@ fn npc_mode_requires_a_blank_preset_and_updates_the_core_editor() {
     assert_eq!(app.players[0].level, 1);
     assert_eq!(app.players[0].progression.attack, ProgressionTier::I);
     assert_eq!(app.players[0].mastery(WeaponGroup::Spears).attack, 0);
+    let out = click(&mut app, locate(&out, "Spend talent points").unwrap().center());
+    assert!(out.shapes.iter().any(|s| matches!(&s.shape,
+        egui::Shape::Text(t) if t.galley.text().contains("of 35 BP banked"))));
+    assert!(!app.players[0].talents.is_empty());
+    let purchased = app.players[0].talents.clone();
+    let out = click(&mut app, locate(&out, "Spend talent points").unwrap().center());
+    assert_eq!(app.players[0].talents, purchased);
     let out = click(&mut app, locate(&out, "NPC Mode").unwrap().center());
+    assert!(locate(&out, "Spend talent points").is_none());
     assert!(locate(&out, "AP archetype").is_none());
     assert!(locate(&out, "Weapon skill").is_none());
 }

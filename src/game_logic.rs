@@ -1639,11 +1639,19 @@ pub fn evaluate_talent_requirements(
     spec: &TalentSpec,
     context: &TalentContext<'_>,
 ) -> Vec<TalentRequirementFailure> {
-    let mut failures = Vec::new();
     let spec_selection = context
         .talents
         .iter()
         .find(|selection| selection.id == spec.id);
+    evaluate_selection_requirements(spec, spec_selection, context)
+}
+
+fn evaluate_selection_requirements(
+    spec: &TalentSpec,
+    spec_selection: Option<&TalentSelection>,
+    context: &TalentContext<'_>,
+) -> Vec<TalentRequirementFailure> {
+    let mut failures = Vec::new();
     for requirement in &spec.requirements {
         match requirement {
             TalentRequirement::MinAge { years } => {
@@ -3388,8 +3396,11 @@ fn positive_int_dex_attack_bonus(character: &Character) -> i32 {
 pub fn power_attack_available_for_player(player: &PlayerConfig, weapon: &WeaponPreset) -> bool {
     player_has_talent(player, TALENT_ID_POWER_ATTACK)
         && player.strength_base >= 13
-        && !is_ranged_weapon(weapon)
-        && !matches!(weapon.size, WeaponSize::Small)
+        && power_attack_weapon_eligible(weapon)
+}
+
+fn power_attack_weapon_eligible(weapon: &WeaponPreset) -> bool {
+    !is_ranged_weapon(weapon) && !matches!(weapon.size, WeaponSize::Small)
 }
 
 fn power_attack_active(player: &PlayerConfig, weapon: &WeaponPreset) -> bool {

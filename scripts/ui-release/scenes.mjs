@@ -153,6 +153,14 @@ export async function captureScenes(page, shot) {
   await page.keyboard.press('Escape');
   if (npc) await click(695,578);
   await capture('npc-mastery','NPC · weapon skill',editor);
+  await page.keyboard.press('Escape');
+  if (npc) {
+    // The loaded character already owns talents. Advance it to give the new purchase a budget.
+    await click(editor.x+111, editor.y+164);
+    await click(editor.x+250, editor.y+164);
+  }
+  await capture('npc-talent-spending', 'NPC · spend talent points',
+    {x:editor.x, y:editor.y+110, width:615, height:225});
   await page.goto('https://sim-gui.com/?guest=0');
   await page.waitForFunction(() => document.querySelector('#loading')?.hidden && window.uiReleaseCharacter);
   await page.route('**/api/roster/own', async route => {

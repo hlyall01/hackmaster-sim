@@ -140,3 +140,22 @@ pub fn weapon_masteries_for_preset(
     );
     groups
 }
+
+pub fn weapon_group_label(group: WeaponGroup) -> &'static str {
+    match group {
+        WeaponGroup::Unarmed => "Unarmed",
+        WeaponGroup::Axes => "Axes",
+        WeaponGroup::Basic => "Basic",
+        WeaponGroup::Blunt => "Blunt",
+        WeaponGroup::Bows => "Bows",
+        WeaponGroup::Crossbows => "Crossbows",
+        WeaponGroup::Double => "Double",
+        WeaponGroup::Ensnaring => "Ensnaring",
+        WeaponGroup::Lashes => "Lashes",
+        WeaponGroup::LargeSwords => "Large swords",
+        WeaponGroup::SmallSwords => "Small swords",
+        WeaponGroup::Polearms => "Polearms",
+        WeaponGroup::Spears => "Spears",
+        WeaponGroup::Shields => "Shields",
+    }
+}

@@ -10,7 +10,7 @@ use game_logic::npc_progression::{ability_archetypes, ap_archetypes, AbilityChoi
 use game_logic::{
     ArmorCatalog, ArmorEntry, ArmorId, FighterMasteries, FighterPreset, FighterPresetCatalog, FighterPresetId,
     FighterProgression, NpcPresetCatalog, PlayerConfig, ShieldCatalog, ShieldId, TalentCatalog,
-    WeaponCatalog, WeaponHandedness, WeaponId,
+    WeaponCatalog, WeaponHandedness, WeaponId, weapon_group_label,
 };
 use hackmaster_sim::core::catalog::Catalog;
 use hackmaster_sim::core::healing::{Wound, heal_wounds, required_healing_steps};
@@ -4072,6 +4072,7 @@ fn render_player_editor(
         PlayerEditorTab::Core => {
             let slot = usize::from(id_prefix != "p1");
             let online = fighter_picker::snapshot(slot);
+            let receipt_id = ui.make_persistent_id((id_prefix, "npc_talent_receipt"));
             ui.horizontal_wrapped(|ui| {
                 ui.add_enabled_ui(!online.busy, |ui| {
                     ui.label("Fighter preset");
@@ -4105,6 +4106,9 @@ fn render_player_editor(
                 fighter_picker::save_space(ui, slot, &online);
                 if player.fighter_preset.is_some() || !online.loaded_id.is_empty() {
                     player.npc_mode = None;
+                }
+                if player.npc_mode.is_none() {
+                    ui.data_mut(|d| d.remove::<String>(receipt_id));
                 }
                 let mut enabled = player.npc_mode.is_some();
                 let available = !online.busy && online.loaded_id.is_empty() && player.fighter_preset.is_none();
@@ -4185,8 +4189,24 @@ fn render_player_editor(
                     ui.label("Level");
                     if ui.add(egui::Slider::new(&mut player.level, 1..=20).step_by(1.0)).changed() {
                         player.apply_npc_progression(race_catalog);
+                        ui.data_mut(|d| d.remove::<String>(receipt_id));
+                    }
+                    if player.npc_mode.is_some() && ui.button("Spend talent points")
+                        .on_hover_text("Buy talents for this NPC's opening loadout, stats, and level. Unspent BP carry forward.")
+                        .clicked()
+                    {
+                        let result = data::load_npc_talent_rules(talent_catalog).and_then(|rules|
+                            rules.spend(player, weapon_catalog, armor_catalog, shield_catalog, race_catalog, talent_catalog)
+                        );
+                        let receipt = result.unwrap_or_else(|err| format!("Could not spend talent points: {err}"));
+                        ui.data_mut(|d| d.insert_temp(receipt_id, receipt));
                     }
                 });
+                if player.npc_mode.is_some() {
+                    if let Some(receipt) = ui.data(|d| d.get_temp::<String>(receipt_id)) {
+                        ui.label(receipt);
+                    }
+                }
                 ui.separator();
                 ui.columns(2, |columns| {
                     let ui = &mut columns[0];
@@ -4204,6 +4224,7 @@ fn render_player_editor(
                     }
                     if npc_ability_controls(ui, player.npc_mode.as_mut()) {
                         player.apply_npc_abilities(race_catalog);
+                        ui.data_mut(|d| d.remove::<String>(receipt_id));
                     }
                     ui.separator();
                     render_advancements(ui, id_prefix, &mut player.progression);
@@ -6224,25 +6245,6 @@ fn race_for_player<'a>(
         .race_id
         .as_ref()
         .and_then(|id| race_catalog.iter().find(|race| race.id == *id))
-}
-
-fn weapon_group_label(group: WeaponGroup) -> &'static str {
-    match group {
-        WeaponGroup::Unarmed => "Unarmed",
-        WeaponGroup::Axes => "Axes",
-        WeaponGroup::Basic => "Basic",
-        WeaponGroup::Blunt => "Blunt",
-        WeaponGroup::Bows => "Bows",
-        WeaponGroup::Crossbows => "Crossbows",
-        WeaponGroup::Double => "Double",
-        WeaponGroup::Ensnaring => "Ensnaring",
-        WeaponGroup::Lashes => "Lashes",
-        WeaponGroup::LargeSwords => "Large swords",
-        WeaponGroup::SmallSwords => "Small swords",
-        WeaponGroup::Polearms => "Polearms",
-        WeaponGroup::Spears => "Spears",
-        WeaponGroup::Shields => "Shields",
-    }
 }
 
 fn render_talent_selector(

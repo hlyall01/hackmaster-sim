@@ -10,7 +10,7 @@ mod tactical_presets;
 mod talents;
 mod weapons;
 
-use crate::game_logic::{ArmorCatalog, ShieldCatalog, WeaponCatalog};
+use crate::game_logic::{ArmorCatalog, ShieldCatalog, TalentCatalog, WeaponCatalog, npc_progression::NpcTalentRules};
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -29,6 +29,19 @@ pub use talents::load_talents;
 pub use weapons::{load_shield_catalog, load_weapon_catalog};
 
 pub const TALENTS_PATH: &str = "data/sim/talents.json";
+
+pub fn load_npc_talent_rules(talents: &TalentCatalog) -> Result<NpcTalentRules, String> {
+    const PATH: &str = "data/sim/npc_talent_spending.json";
+    let bundled = include_str!("../../data/sim/npc_talent_spending.json");
+    #[cfg(not(target_arch = "wasm32"))]
+    let external = read_saved_presets(PATH)?;
+    #[cfg(not(target_arch = "wasm32"))]
+    let json = external.as_deref().unwrap_or(bundled);
+    #[cfg(target_arch = "wasm32")]
+    let json = bundled;
+    NpcTalentRules::parse(json, talents)
+        .map_err(|err| format!("{PATH}: {err}"))
+}
 
 #[cfg(not(target_arch = "wasm32"))]
 fn read_saved_presets(path: &str) -> Result<Option<String>, String> {

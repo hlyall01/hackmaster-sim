@@ -1,0 +1,77 @@
+{
+  "bp_grants": [
+    {"from_level": 1, "common": 35, "normal": 40, "elite": 45, "heroic": 50},
+    {"from_level": 2, "common": 15, "normal": 20, "elite": 20, "heroic": 20},
+    {"from_level": 6, "common": 15, "normal": 20, "elite": 20, "heroic": 25},
+    {"from_level": 11, "common": 20, "normal": 20, "elite": 25, "heroic": 30},
+    {"from_level": 16, "common": 20, "normal": 20, "elite": 25, "heroic": 35}
+  ],
+  "profiles": [
+    {"name": "archer", "min": {"ranged": 1}},
+    {"name": "double_weapon", "min": {"double_weapon": 1}},
+    {"name": "dual_wield", "min": {"offensive_dual_wield": 1}},
+    {"name": "shield", "min": {"shield": 1}},
+    {"name": "melee"}
+  ],
+  "priority": [
+    {"group": "opening"},
+    {"group": "combat"},
+    {"group": "equipment"},
+    {"group": "reserves"}
+  ],
+  "groups": {
+    "opening": [
+      {"talent": "power_attack", "min": {"power_attack_weapon": 1, "power_attack_damage": 3, "power_attack_selected": 1}, "max": {"power_attack_accuracy_lost": 1}},
+      {"talent": "power_attack", "min": {"power_attack_weapon": 1, "power_attack_selected": 1, "power_attack_damage": 4}, "max": {"power_attack_accuracy_lost": 2}},
+      {"talent": "power_attack", "min": {"power_attack_weapon": 1, "power_attack_selected": 1, "power_attack_damage": 6}, "max": {"power_attack_accuracy_lost": 3}},
+      {"talent": "precision_aiming", "min": {"called_shots_planned": 1}},
+      {"talent": "combat_expertise", "min": {"defensive_penalty": 4}},
+      {"talent": "medium_armor_optimization", "min": {"medium_armor": 1}},
+      {"talent": "light_armor_optimization", "min": {"light_armor": 1, "armor_dr": 4}},
+      {"talent": "advanced_sighting", "profiles": ["archer"]},
+      {"talent": "hit_point_bonus", "rank": 3, "improves": "trauma_threshold"},
+      {"talent": "hit_point_bonus", "rank": 3, "max": {"constitution": 12}},
+      {"talent": "damage_bonus_weapon", "max": {"ranged": 0}},
+      {"talent": "hit_point_bonus", "rank": 3},
+      {"talent": "tough_as_nails"}
+    ],
+    "combat": [
+      {"talent": "hit_point_bonus", "rank": 5},
+      {"talent": "double_weapon_focus", "profiles": ["double_weapon"], "improves": "weapon_speed"},
+      {"talent": "greased_lightning", "profiles": ["archer"], "improves": "weapon_speed"},
+      {"talent": "swift", "max": {"ranged": 0}, "improves": "weapon_speed"},
+      {"talent": "pain_tolerant", "improves": "trauma_threshold"},
+      {"talent": "heavy_armor_optimization", "min": {"heavy_armor": 1}},
+      {"talent": "attack_bonus_weapon", "max": {"ranged": 0}},
+      {"talent": "crack_shot", "profiles": ["archer"]},
+      {"talent": "deceptive_defender"},
+      {"talent": "dodge", "min": {"dexterity": 14}}
+    ],
+    "equipment": [
+      {"talent": "two_weapon_fighting", "profiles": ["dual_wield"]},
+      {"talent": "improved_two_weapon_fighting", "profiles": ["dual_wield"]},
+      {"talent": "greater_two_weapon_fighting", "profiles": ["dual_wield"]},
+      {"talent": "perfect_two_weapon_fighting", "profiles": ["dual_wield"]},
+      {"talent": "shield_focus", "profiles": ["shield"]},
+      {"talent": "shield_specialization", "profiles": ["shield"]},
+      {"talent": "light_armor_optimization", "min": {"light_armor": 1}},
+      {"talent": "armor_focus", "min": {"armor_initiative_penalty": 1}},
+      {"talent": "armor_focus", "min": {"armor_speed_penalty": 1}},
+      {"talent": "armor_specialization", "min": {"armor_speed_penalty": 1}},
+      {"talent": "improved_critical"},
+      {"talent": "hit_point_bonus", "rank": 6},
+      {"talent": "tough_hide"}
+    ],
+    "reserves": [
+      {"talent": "hit_point_bonus", "rank": 10},
+      {"talent": "defense_bonus_weapon", "max": {"ranged": 0}},
+      {"talent": "dodge"},
+      {"talent": "improved_reach", "max": {"ranged": 0}},
+      {"talent": "combat_expertise", "min": {"defensive_penalty": 2}},
+      {"talent": "armor_focus", "min": {"armor_dr": 1}},
+      {"talent": "armor_specialization", "min": {"armor_dr": 1}},
+      {"talent": "armor_master", "min": {"armor_dr": 1}},
+      {"talent": "power_attack", "min": {"power_attack_weapon": 1, "power_attack_damage": 3}, "max": {"power_attack_accuracy_lost": 1}}
+    ]
+  }
+}
