@@ -37,6 +37,13 @@ export async function captureScenes(page, shot) {
   await page.waitForFunction(() => document.querySelector('#loading')?.hidden &&
     window.uiReleaseCharacter && JSON.parse(window.hackmasterCloud.snapshot(0)).characters.length === 2);
   await capture('simulator', 'Simulator');
+  // On older releases the same panel shows the original side view for both captures.
+  const arena = { x: 240, y: 23, width: 970, height: 972 };
+  await click(330, 978);
+  await capture('arena-first-person', 'Arena · first person', arena);
+  await click(423, 978);
+  await capture('arena-other-fighter', 'Arena · other fighter’s view', arena);
+  await click(269, 978);
   await click(193, 69);
   await capture('core', 'Core', editor);
   await selectTab(editor.x+393, editor.y+49, 'Derived');
