@@ -46,6 +46,7 @@ pub(super) struct Arena {
     seen: usize,
     swings: [[Option<Swing>; 2]; 2],
     last_hit: [Option<f64>; 2],
+    guard_at: [Option<f64>; 2],
     positions: Option<Travel>,
     drag_start: Option<Pos2>,
 }
@@ -69,6 +70,24 @@ fn group(catalog: &WeaponCatalog, name: &str) -> WeaponGroup {
         .iter()
         .find(|item| item.name.eq_ignore_ascii_case(name))
         .map_or(WeaponGroup::Unarmed, |item| item.group)
+}
+
+// Defensive dual wielding equips a blade without an offhand attack timer.
+fn held_offhand(
+    fighter: &sim::Combatant,
+    player: &PlayerConfig,
+    catalog: &WeaponCatalog,
+) -> Option<WeaponGroup> {
+    if let Some(attack) = &fighter.sheet.offense.offhand {
+        return Some(group(catalog, &attack.weapon.name));
+    }
+    if fighter.sheet.maneuvers.defensive_dualwielding {
+        return player
+            .offhand_weapon_id
+            .and_then(|id| catalog.get(id))
+            .map(|w| w.group);
+    }
+    None
 }
 
 fn incapacitated(c: &sim::Combatant) -> bool {
@@ -99,6 +118,7 @@ impl Arena {
         self.seen = 0;
         self.swings = Default::default();
         self.last_hit = [None; 2];
+        self.guard_at = [None; 2];
         self.drag_start = None;
     }
 
@@ -121,6 +141,14 @@ impl Arena {
                 sim::DamageSource::Unarmed { .. } => (attack.weapon_slot, WeaponGroup::Unarmed),
                 _ => continue,
             };
+            if !attack.is_ranged
+                && sim.combatants[event.defender_idx]
+                    .sheet
+                    .maneuvers
+                    .defensive_dualwielding
+            {
+                self.guard_at[event.defender_idx] = Some(now);
+            }
             let hand = usize::from(slot == sim::WeaponSlot::Secondary);
             self.swings[event.attacker_idx][hand] = Some(Swing {
                 start: now,
@@ -165,7 +193,15 @@ impl Arena {
                 ui.small(format!("{:.0} ft", sim.distance()));
                 if view.width() > 430. {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.weak("Click or drag to swing").on_hover_text(
+                        let hint =
+                            if held_offhand(&sim.combatants[self.pov], &players[self.pov], catalog)
+                                .is_some()
+                            {
+                                "Click or drag either side to swing"
+                            } else {
+                                "Click or drag to swing"
+                            };
+                        ui.weak(hint).on_hover_text(
                             "Preview a swing. Start or step the duel to resolve combat.",
                         );
                     });
@@ -184,17 +220,23 @@ impl Arena {
             self.drag_start = ui.input(|i| i.pointer.press_origin());
         }
         if response.clicked() || response.drag_stopped() {
-            let delta = self
-                .drag_start
-                .take()
+            let origin = self.drag_start.take().or(response.interact_pointer_pos());
+            let delta = origin
                 .zip(response.interact_pointer_pos())
                 .map(|(a, b)| b - a)
-                .unwrap_or(egui::Vec2::ZERO);
+                .unwrap_or_default();
             if !incapacitated(c) {
-                self.swings[me][0] = Some(Swing {
+                let offhand = held_offhand(c, &players[me], catalog)
+                    .filter(|_| origin.is_some_and(|p| p.x < view.center().x));
+                let hand = usize::from(offhand.is_some());
+                self.swings[me][hand] = Some(Swing {
                     start: now,
-                    direction: if delta.x > 10. { -1. } else { 1. },
-                    weapon: group(catalog, &c.sheet.offense.weapon.name),
+                    direction: if (hand == 0 && delta.x > 10.) || (hand == 1 && delta.x < -10.) {
+                        -1.
+                    } else {
+                        1.
+                    },
+                    weapon: offhand.unwrap_or_else(|| group(catalog, &c.sheet.offense.weapon.name)),
                     thrust: delta.y.abs() > delta.x.abs().max(12.),
                 });
             }
@@ -267,17 +309,15 @@ impl Arena {
         let loadout = |i: usize| {
             let fighter = &sim.combatants[i];
             let offense = &fighter.sheet.offense;
+            let offhand = held_offhand(fighter, &players[i], catalog);
             let base = [
                 group(catalog, &offense.weapon.name),
-                offense
-                    .offhand
-                    .as_ref()
-                    .map_or(WeaponGroup::Unarmed, |w| group(catalog, &w.weapon.name)),
+                offhand.unwrap_or(WeaponGroup::Unarmed),
             ];
             let color = colors[i];
             fighters::Loadout {
                 hands: std::array::from_fn(|h| self.swings[i][h].map_or(base[h], |s| s.weapon)),
-                has_offhand: offense.offhand.is_some() || self.swings[i][1].is_some(),
+                has_offhand: offhand.is_some() || self.swings[i][1].is_some(),
                 shield: fighter.state.shield_intact && fighter.sheet.defense.shield_name.is_some(),
                 mounted: players[i].mounted,
                 cloth: u32::from_be_bytes([0, color.r(), color.g(), color.b()]),
@@ -306,7 +346,19 @@ impl Arena {
         } else {
             art.pose(0., 0., 1., 1., 0.065 * recoil)
         };
-        let poses = self.swings[them].map(|s| s.map_or(0., |s| s.pose(now)));
+        let guards = self.guard_at.map(|start| {
+            start.map_or(0., |start| {
+                let t = ((now - start) / 0.46).clamp(0., 1.) as f32;
+                if t >= 1. {
+                    return 0.;
+                }
+                animate = true;
+                0.55 * (t * std::f32::consts::PI).sin()
+            })
+        });
+        let poses = std::array::from_fn(|h| {
+            self.swings[them][h].map_or(if h == 1 { guards[them] } else { 0. }, |s| s.pose(now))
+        });
         fighters::opponent(&figure, &loadout(them), poses, stride(them));
 
         let mine = loadout(me);
@@ -317,7 +369,7 @@ impl Arena {
             }
             let side = if h == 0 { 1. } else { -1. };
             let swing = self.swings[me][h];
-            let pose = swing.map_or(0., |s| s.pose(now));
+            let pose = swing.map_or(if h == 1 { guards[me] } else { 0. }, |s| s.pose(now));
             let thrust = swing.is_some_and(|s| s.thrust);
             let arc = if thrust { pose * 0.21 } else { pose };
             let down = if incapacitated(c) { 0.25 } else { 0. };
@@ -408,6 +460,31 @@ mod tests {
             }
         }
         panic!("the close-range fixture should resolve a physical attack");
+    }
+
+    #[test]
+    fn both_volfango_presets_hold_two_short_swords_including_the_defensive_offhand() {
+        use super::super::{Catalog, SimGuiApp};
+        let presets =
+            hackmaster_sim::data::load_fighter_presets("data/sim/fighter_presets.json").unwrap();
+        let mut app = SimGuiApp::with_presets(Catalog::new(vec![]), presets, vec![], None);
+        for (name, attacks) in [
+            ("Volfango Drakos", false),
+            ("Volfango Drakos (Perfect Two-Weapon)", true),
+        ] {
+            app.apply_default_fighter_preset(1, name, None);
+            app.reset_positions();
+            let who = &app.sim.combatants[1];
+            assert_eq!(
+                group(&app.weapon_catalog, &who.sheet.offense.weapon.name),
+                WeaponGroup::SmallSwords
+            );
+            assert_eq!(
+                held_offhand(who, &app.players[1], &app.weapon_catalog),
+                Some(WeaponGroup::SmallSwords)
+            );
+            assert_eq!(who.sheet.offense.offhand.is_some(), attacks);
+        }
     }
 
     #[test]
