@@ -1,20 +1,21 @@
-//! First-person presentation of the duel. The simulator remains the sole owner of
+//! Original and first-person views of the duel. The simulator remains the sole owner of
 //! positions, attack timing, equipment changes, and damage.
 use super::{PlayerConfig, SimState, WeaponCatalog, sim};
-use eframe::egui::{self, Color32, Pos2, Rect};
+use eframe::egui::{self, Color32, Rect};
 use hackmaster_sim::character::WeaponGroup;
 
 #[path = "arena/fighters.rs"]
 mod fighters;
 #[path = "arena/hall.rs"]
 mod hall;
+#[path = "arena/original.rs"]
+mod original;
 
 const SWING_SECONDS: f64 = 0.56;
 
 #[derive(Clone, Copy)]
 struct Swing {
     start: f64,
-    direction: f32,
     weapon: WeaponGroup,
     thrust: bool,
 }
@@ -30,7 +31,7 @@ impl Swing {
         } else {
             (1., 0., (t - 0.57) / 0.43)
         };
-        (from + (to - from) * ease(part)) * self.direction
+        from + (to - from) * ease(part)
     }
 }
 
@@ -40,6 +41,7 @@ fn ease(t: f32) -> f32 {
 
 #[derive(Default)]
 pub(super) struct Arena {
+    first_person: bool,
     pov: usize,
     hall: hall::Hall,
     material: Option<egui::TextureHandle>,
@@ -48,7 +50,6 @@ pub(super) struct Arena {
     last_hit: [Option<f64>; 2],
     guard_at: [Option<f64>; 2],
     positions: Option<Travel>,
-    drag_start: Option<Pos2>,
 }
 
 struct Travel {
@@ -119,7 +120,6 @@ impl Arena {
         self.swings = Default::default();
         self.last_hit = [None; 2];
         self.guard_at = [None; 2];
-        self.drag_start = None;
     }
 
     fn events(&mut self, sim: &SimState, catalog: &WeaponCatalog, now: f64) {
@@ -152,7 +152,6 @@ impl Arena {
             let hand = usize::from(slot == sim::WeaponSlot::Secondary);
             self.swings[event.attacker_idx][hand] = Some(Swing {
                 start: now,
-                direction: 1.,
                 weapon: kind,
                 thrust: attack.use_jab || attack.is_ranged || kind == WeaponGroup::Spears,
             });
@@ -173,74 +172,40 @@ impl Arena {
         if view.height() < 4. || view.width() < 4. {
             return;
         }
-        let now = ui.input(|i| i.time);
-        self.events(sim, catalog, now);
         let footer = Rect::from_min_max(egui::pos2(rect.left(), view.bottom() + 3.), rect.max);
         ui.allocate_ui_at_rect(footer, |ui| {
             ui.horizontal_centered(|ui| {
-                if ui
-                    .small_button("Switch view")
-                    .on_hover_text("Watch from the other fighter’s eyes")
-                    .clicked()
-                {
-                    self.pov = 1 - self.pov;
-                    self.drag_start = None;
-                }
-                if view.width() > 355. {
-                    ui.label(&players[self.pov].name);
+                ui.selectable_value(&mut self.first_person, false, "Original");
+                ui.selectable_value(&mut self.first_person, true, "First person");
+                if self.first_person {
+                    ui.separator();
+                    if ui
+                        .small_button("Switch view")
+                        .on_hover_text("Watch from the other fighter’s eyes")
+                        .clicked()
+                    {
+                        self.pov = 1 - self.pov;
+                    }
                 }
                 ui.separator();
                 ui.small(format!("{:.0} ft", sim.distance()));
-                if view.width() > 430. {
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let hint =
-                            if held_offhand(&sim.combatants[self.pov], &players[self.pov], catalog)
-                                .is_some()
-                            {
-                                "Click or drag either side to swing"
-                            } else {
-                                "Click or drag to swing"
-                            };
-                        ui.weak(hint).on_hover_text(
-                            "Preview a swing. Start or step the duel to resolve combat.",
-                        );
-                    });
+                if self.first_person && view.width() > 360. {
+                    ui.add(egui::Label::new(&players[self.pov].name).truncate(true));
                 }
             });
         });
-        let response = ui.interact(
-            view,
-            ui.id().with("first_person_duel"),
-            egui::Sense::click_and_drag(),
-        );
+        if !self.first_person {
+            // Start at the current position and event when returning to first person.
+            self.positions = None;
+            self.seen = sim.combat_events.len();
+            original::draw(ui, view, sim, catalog, players, colors);
+            return;
+        }
+        let now = ui.input(|i| i.time);
+        self.events(sim, catalog, now);
         let me = self.pov;
         let them = 1 - me;
         let c = &sim.combatants[me];
-        if response.is_pointer_button_down_on() && self.drag_start.is_none() {
-            self.drag_start = ui.input(|i| i.pointer.press_origin());
-        }
-        if response.clicked() || response.drag_stopped() {
-            let origin = self.drag_start.take().or(response.interact_pointer_pos());
-            let delta = origin
-                .zip(response.interact_pointer_pos())
-                .map(|(a, b)| b - a)
-                .unwrap_or_default();
-            if !incapacitated(c) {
-                let offhand = held_offhand(c, &players[me], catalog)
-                    .filter(|_| origin.is_some_and(|p| p.x < view.center().x));
-                let hand = usize::from(offhand.is_some());
-                self.swings[me][hand] = Some(Swing {
-                    start: now,
-                    direction: if (hand == 0 && delta.x > 10.) || (hand == 1 && delta.x < -10.) {
-                        -1.
-                    } else {
-                        1.
-                    },
-                    weapon: offhand.unwrap_or_else(|| group(catalog, &c.sheet.offense.weapon.name)),
-                    thrust: delta.y.abs() > delta.x.abs().max(12.),
-                });
-            }
-        }
         let mut animate = false;
         for hands in &mut self.swings {
             for swing in hands {
@@ -491,7 +456,6 @@ mod tests {
     fn swings_wind_up_cut_and_return_to_guard() {
         let swing = Swing {
             start: 2.,
-            direction: 1.,
             weapon: WeaponGroup::LargeSwords,
             thrust: false,
         };
