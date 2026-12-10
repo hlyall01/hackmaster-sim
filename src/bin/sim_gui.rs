@@ -200,6 +200,7 @@ struct SimGuiApp {
     derived_cache: [Option<DerivedCache>; 2],
     stop_distance_players: Option<[PlayerConfig; 2]>,
     running: bool,
+    pending_sim_seconds: f64,
     spell_error: Option<(usize, String)>,
     sim: SimState,
     players: [PlayerConfig; 2],
@@ -353,6 +354,7 @@ impl SimGuiApp {
             macro_panels: Default::default(),
             stop_distance_players: None,
             running: false,
+            pending_sim_seconds: 0.0,
             spell_error: None,
             sim,
             players: [
@@ -464,6 +466,7 @@ impl SimGuiApp {
     }
 
     fn reset_positions(&mut self) {
+        self.pending_sim_seconds = 0.0;
         self.combat_log.clear();
         self.arena.reset_duel();
         self.spell_error = None;
@@ -620,11 +623,17 @@ impl SimGuiApp {
         }
     }
 
-    fn update_sim(&mut self, dt: f32) {
+    fn update_sim(&mut self, elapsed: f32) {
         if !self.running {
             return;
         }
-        self.sim.update(dt);
+        // A delayed frame still owes the duel its full elapsed time. After a
+        // long suspension, spread catch-up across frames to keep controls responsive.
+        const MAX_SECONDS_PER_FRAME: f64 = 8.0;
+        self.pending_sim_seconds += f64::from(elapsed.max(0.0)) * f64::from(self.time_scale);
+        let advance = self.pending_sim_seconds.min(MAX_SECONDS_PER_FRAME);
+        self.pending_sim_seconds -= advance;
+        self.sim.update(advance as f32);
         if self.sim.done {
             self.running = false;
         }
@@ -743,7 +752,6 @@ impl eframe::App for SimGuiApp {
 impl SimGuiApp {
     fn show(&mut self, ctx: &egui::Context) {
         let player_editors_were_open = self.show_player_editor;
-        let dt = ctx.input(|i| i.unstable_dt).min(0.05) * self.time_scale;
         let screen_rect = ctx.input(|i| i.screen_rect);
         if screen_rect.size() != self.last_screen_size {
             self.last_screen_size = screen_rect.size();
@@ -754,7 +762,7 @@ impl SimGuiApp {
         if self.background_job.is_some() {
             ctx.request_repaint_after(std::time::Duration::from_millis(50));
         }
-        self.update_sim(dt);
+        self.update_sim(ctx.input(|i| i.unstable_dt));
 
         if let Some(job) = &self.background_job {
             let progress = (job.control.completed() as f32
@@ -862,6 +870,10 @@ impl SimGuiApp {
 
         #[cfg(target_arch = "wasm32")]
         jobs::show_feature_requests(self.active_tab == MainTab::FeatureRequests, ctx.available_rect().top());
+
+        if self.running {
+            ctx.request_repaint();
+        }
 
         if self.active_tab == MainTab::FeatureRequests {
             egui::CentralPanel::default().show(ctx, |ui| {
@@ -1428,12 +1440,8 @@ impl SimGuiApp {
             }
         }
 
-        if self.running || self.background_job.is_some() {
-            ctx.request_repaint_after(std::time::Duration::from_millis(if self.running {
-                0
-            } else {
-                50
-            }));
+        if self.background_job.is_some() {
+            ctx.request_repaint_after(std::time::Duration::from_millis(50));
         }
     }
 }
@@ -6461,6 +6469,55 @@ mod tests {
         }
         app.reset_positions();
         app
+    }
+
+    #[test]
+    fn slow_frames_during_casting_advance_the_clock_at_the_selected_speed() {
+        let mut app = manual_spell_app();
+        let ctx = egui::Context::default();
+        let frame = |app: &mut SimGuiApp, time| {
+            let input = egui::RawInput {
+                time: Some(time),
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(1280.0, 900.0))),
+                ..Default::default()
+            };
+            let _ = ctx.run(input, |ctx| app.show(ctx));
+        };
+        frame(&mut app, 10.0);
+        app.handle_spell_action(0, game_logic::SpellAction::Cast("spell_streamline".into()));
+        assert!(app.spell_error.is_none());
+        app.running = true;
+        for n in 1..=4 {
+            frame(&mut app, 10.0 + f64::from(n) * 0.25);
+        }
+        assert_eq!(app.sim.elapsed_seconds, 1);
+        assert!(app.sim.combatants[0].state.magic.casting.is_some());
+
+        app.running = false;
+        frame(&mut app, 40.0);
+        assert_eq!(app.sim.elapsed_seconds, 1);
+        app.running = true;
+        app.time_scale = 4.0;
+        frame(&mut app, 40.5);
+        assert_eq!(app.sim.elapsed_seconds, 3);
+    }
+
+    #[test]
+    fn long_frame_catches_up_across_repaints_and_reset_clears_old_time() {
+        let mut app = app_fixture();
+        app.sim.config.set_start_distance(5000.0);
+        app.reset_positions();
+        app.running = true;
+        app.update_sim(20.0);
+        assert!(app.sim.elapsed_seconds > 0 && app.sim.elapsed_seconds < 20);
+        for _ in 0..20 {
+            app.update_sim(0.0);
+        }
+        assert_eq!(app.sim.elapsed_seconds, 20);
+        app.update_sim(20.0);
+        app.reset_positions();
+        app.update_sim(0.0);
+        assert_eq!(app.sim.elapsed_seconds, 0);
     }
 
     #[test]

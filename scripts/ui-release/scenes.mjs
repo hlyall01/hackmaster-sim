@@ -29,6 +29,15 @@ async function captureArenaActions(context, shot) {
     await advance(205);
     await shot('spell-first-person','Arena · cast Echo Strike',{clip},page);
     await click(292,11);
+    await click(244,11);
+    await advance(400);
+    await click(1280,187);
+    // Simulate a late animation frame that crosses a full combat second.
+    await page.clock.fastForward(650);
+    await advance(32);
+    await shot('running-cast-clock','Combat clock during Echo Strike',
+      {clip:{x:755,y:50,width:678,height:730}},page);
+    await click(292,11);
     await click(269,978);
     await click(1280,187);
     await advance(205);
