@@ -224,6 +224,20 @@ export async function captureScenes(page, shot) {
   await capture('bow-material-macro', '+5 longbow and arrow · Roll20 macro',
     {x:editor.x, y:editor.y+93, width:615, height:135});
 
+  await page.route('**/api/roster/own', async route => {
+    const document = await page.evaluate(() => window.uiReleaseCharacter);
+    Object.assign(document.player, {
+      name: 'Shield bearer', weapon_id: 'Longsword', shield_id: 'Large metallic shield',
+      offhand_weapon_id: null, ranged_weapon_setup: null, two_hand_grip: false,
+      talents: [], default_weapon_style_ids: [], proficiencies: ['Longsword', 'Shields'],
+    });
+    await route.fulfill({json: {id: 'own', name: 'Shield bearer', is_owner: 1, can_edit: 1, version: 1, document}});
+  });
+  await page.evaluate(() => window.hackmasterCloud.action(0, 'load', 'own'));
+  await page.waitForFunction(() => window.uiReleaseCharacter?.player.name === 'Shield bearer');
+  await primary(legacy?503:393, 'Derived');
+  await capture('shield-dr', 'Derived · shield DR', {x:editor.x, y:editor.y+325, width:360, height:155});
+
   await page.goto('https://feature.sim-gui.com/');
   await page.locator('#request-submit:enabled').waitFor();
   await capture('requests', 'Feature requests');

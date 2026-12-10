@@ -5013,6 +5013,8 @@ fn render_player_editor(
                 format!("Armor DR: {}", derived.armor_dr),
                 breakdowns.get(game_logic::DerivedStatId::ArmorDr),
             );
+            ui.label(format!("Shield DR: {}", combatant.sheet.defense.shield_dr))
+                .on_hover_text("Damage reduction on a shield block.");
             derived_stat_line(
                 ui,
                 format!("Carry (none/light/med/heavy): {:?}", derived.carry_capacity),
