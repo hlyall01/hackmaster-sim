@@ -4,6 +4,9 @@ use super::{PlayerConfig, SimState, WeaponCatalog, sim};
 use eframe::egui::{self, Color32, Rect};
 use hackmaster_sim::character::WeaponGroup;
 
+#[path = "arena/actions.rs"]
+mod actions;
+use actions::{ActionPose, BowShot, Casting};
 #[path = "arena/fighters.rs"]
 mod fighters;
 #[path = "arena/hall.rs"]
@@ -47,6 +50,8 @@ pub(super) struct Arena {
     material: Option<egui::TextureHandle>,
     seen: usize,
     swings: [[Option<Swing>; 2]; 2],
+    casts: [Casting; 2],
+    shots: [Option<BowShot>; 2],
     last_hit: [Option<f64>; 2],
     guard_at: [Option<f64>; 2],
     positions: Option<Travel>,
@@ -118,6 +123,8 @@ impl Arena {
         self.positions = None;
         self.seen = 0;
         self.swings = Default::default();
+        self.casts = Default::default();
+        self.shots = [None; 2];
         self.last_hit = [None; 2];
         self.guard_at = [None; 2];
     }
@@ -128,6 +135,10 @@ impl Arena {
                 || event.defender_idx >= 2
                 || event.time.saturating_add(1) < sim.elapsed_seconds
             {
+                continue;
+            }
+            if let sim::CombatEventKind::Spell(spell) = &event.kind {
+                self.casts[event.attacker_idx].event(&spell.kind, now);
                 continue;
             }
             let sim::CombatEventKind::Attack(attack) = &event.kind else {
@@ -150,6 +161,18 @@ impl Arena {
                 self.guard_at[event.defender_idx] = Some(now);
             }
             let hand = usize::from(slot == sim::WeaponSlot::Secondary);
+            if attack.is_ranged && kind == WeaponGroup::Bows {
+                let shot = BowShot {
+                    start: now,
+                    hit: attack.hit || attack.shield_block,
+                };
+                self.shots[event.attacker_idx] = Some(shot);
+                if attack.hit && attack.damage > 0 {
+                    self.last_hit[event.defender_idx] = Some(shot.impact_at());
+                }
+                self.swings[event.attacker_idx][hand] = None;
+                continue;
+            }
             self.swings[event.attacker_idx][hand] = Some(Swing {
                 start: now,
                 weapon: kind,
@@ -194,15 +217,28 @@ impl Arena {
                 }
             });
         });
-        if !self.first_person {
-            // Start at the current position and event when returning to first person.
-            self.positions = None;
-            self.seen = sim.combat_events.len();
-            original::draw(ui, view, sim, catalog, players, colors);
-            return;
-        }
         let now = ui.input(|i| i.time);
         self.events(sim, catalog, now);
+        let actions: [ActionPose; 2] = std::array::from_fn(|i| {
+            let magic = &sim.combatants[i].state.magic;
+            ActionPose {
+                spell: self.casts[i]
+                    .pose(magic.casting.is_some() || magic.channeling.is_some(), now),
+                shot: self.shots[i].and_then(|shot| shot.pose(now)),
+            }
+        });
+        if actions
+            .iter()
+            .any(|p| p.spell.is_some() || p.shot.is_some())
+        {
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_millis(16));
+        }
+        if !self.first_person {
+            self.positions = None;
+            original::draw(ui, view, sim, catalog, players, colors, actions);
+            return;
+        }
         let me = self.pov;
         let them = 1 - me;
         let c = &sim.combatants[me];
@@ -324,37 +360,65 @@ impl Arena {
         let poses = std::array::from_fn(|h| {
             self.swings[them][h].map_or(if h == 1 { guards[them] } else { 0. }, |s| s.pose(now))
         });
-        fighters::opponent(&figure, &loadout(them), poses, stride(them));
+        let incoming_target = egui::pos2(view.center().x, view.bottom());
+        fighters::opponent(
+            &figure,
+            &loadout(them),
+            poses,
+            stride(them),
+            actions[them],
+            incoming_target,
+        );
 
         let mine = loadout(me);
         let hand_scale = (view.height() * 0.0109).min(view.width() * 0.0093);
-        for h in [1, 0] {
-            if h == 1 && !mine.has_offhand && !mine.shield {
-                continue;
-            }
-            let side = if h == 0 { 1. } else { -1. };
-            let swing = self.swings[me][h];
-            let pose = swing.map_or(if h == 1 { guards[me] } else { 0. }, |s| s.pose(now));
-            let thrust = swing.is_some_and(|s| s.thrust);
-            let arc = if thrust { pose * 0.21 } else { pose };
-            let down = if incapacitated(c) { 0.25 } else { 0. };
-            let hand = egui::pos2(
-                view.center().x + side * view.width() * (0.29 - arc.abs() * 0.40),
-                view.top() + view.height() * (0.84 + down - pose.abs() * 0.07 + stride(me) * 0.009),
+        let us = actions[me];
+        let bow = us.shot.is_some() || mine.hands[0] == WeaponGroup::Bows;
+        if bow && (us.shot.is_some() || us.spell.is_none()) {
+            let raised = us.shot.map_or(0., |s| s.raise());
+            let grip = egui::pos2(
+                view.center().x + view.width() * (0.12 - 0.065 * raised),
+                view.top() + view.height() * (0.74 - 0.10 * raised + stride(me) * 0.009),
             );
-            let size = if thrust { 1. - pose.abs() * 0.22 } else { 1. };
-            let grip = fighters::Art::new(&painter, material, hand, hand_scale * size).pose(
-                0.,
-                0.,
-                side,
-                1.,
-                side * (-0.23 - arc * 1.28),
-            );
-            if h == 1 && mine.shield && !mine.has_offhand {
-                fighters::weapon(&grip.pose(0., 0., 2.4, 2.4, 0.), WeaponGroup::Shields);
-            } else {
-                fighters::weapon(&grip, mine.hands[h]);
-                fighters::gauntlet(&grip);
+            let bow_art = fighters::Art::new(&painter, material, grip, hand_scale * 0.83)
+                .pose(0., 0., 1., 1., -0.16);
+            let aim = figure.pt(0., -52. - if players[them].mounted { 29. } else { 0. });
+            fighters::first_person_bow(&bow_art, us, aim, scale);
+        } else {
+            for h in [1, 0] {
+                if h == 1 && !mine.has_offhand && !mine.shield {
+                    continue;
+                }
+                let side = if h == 0 { 1. } else { -1. };
+                let swing = self.swings[me][h];
+                let pose = swing.map_or(if h == 1 { guards[me] } else { 0. }, |s| s.pose(now));
+                let spell = us.spell.filter(|_| h == 0);
+                let lift = spell.map_or(0., |glow| glow.lift);
+                let thrust = swing.is_some_and(|s| s.thrust);
+                let arc = if thrust { pose * 0.21 } else { pose };
+                let down = if incapacitated(c) { 0.25 } else { 0. };
+                let hand = egui::pos2(
+                    view.center().x + side * view.width() * (0.29 - arc.abs() * 0.40 - 0.12 * lift),
+                    view.top()
+                        + view.height()
+                            * (0.84 + down - pose.abs() * 0.07 - 0.17 * lift + stride(me) * 0.009),
+                );
+                let size = if thrust { 1. - pose.abs() * 0.22 } else { 1. };
+                let grip = fighters::Art::new(&painter, material, hand, hand_scale * size).pose(
+                    0.,
+                    0.,
+                    side,
+                    1.,
+                    side * (-0.23 - arc * 1.28),
+                );
+                if let Some(glow) = spell {
+                    fighters::casting_hand(&grip, glow);
+                } else if h == 1 && mine.shield && !mine.has_offhand {
+                    fighters::weapon(&grip.pose(0., 0., 2.4, 2.4, 0.), WeaponGroup::Shields);
+                } else {
+                    fighters::weapon(&grip, mine.hands[h]);
+                    fighters::gauntlet(&grip);
+                }
             }
         }
         if animate {
@@ -449,6 +513,62 @@ mod tests {
                 Some(WeaponGroup::SmallSwords)
             );
             assert_eq!(who.sheet.offense.offhand.is_some(), attacks);
+        }
+    }
+
+    #[test]
+    fn vill_fires_a_drawn_bow_once_then_returns_to_guard() {
+        use super::super::{Catalog, SimGuiApp};
+        let presets =
+            hackmaster_sim::data::load_fighter_presets("data/sim/fighter_presets.json").unwrap();
+        let mut app = SimGuiApp::with_presets(Catalog::new(vec![]), presets, vec![], None);
+        app.apply_default_fighter_preset(0, "Vill", None);
+        app.reset_positions();
+        for _ in 0..50 {
+            app.sim.tick();
+            let now = f64::from(app.sim.elapsed_seconds);
+            app.arena.events(&app.sim, &app.weapon_catalog, now);
+            if let Some(shot) = app.arena.shots[0] {
+                assert!(app.arena.swings[0][0].is_none());
+                assert!(shot.pose(now + 0.49).unwrap().draw() > 0.98);
+                assert_eq!(shot.pose(now + 0.67).unwrap().draw(), 0.);
+                app.arena.events(&app.sim, &app.weapon_catalog, now + 2.);
+                assert!(app.arena.shots[0].unwrap().pose(now + 2.).is_none());
+                app.reset_positions();
+                assert!(app.arena.shots.iter().all(Option::is_none));
+                return;
+            }
+        }
+        panic!("Vill should fire a recurve bow from the opening distance");
+    }
+
+    #[test]
+    fn manual_casts_animate_the_caster_and_fade_after_cancel_or_release() {
+        use super::super::{Catalog, SimGuiApp, game_logic};
+        let mut app =
+            SimGuiApp::with_presets(Catalog::new(vec![]), Catalog::new(vec![]), vec![], None);
+        app.players[1].level = 10;
+        for id in ["spell_streamline", "echo_strike"] {
+            app.players[1].magic.learn_spell(id);
+        }
+        for (id, cancel) in [("spell_streamline", true), ("echo_strike", false)] {
+            app.reset_positions();
+            app.handle_spell_action(1, game_logic::SpellAction::Cast(id.into()));
+            assert!(app.spell_error.is_none());
+            app.arena.events(&app.sim, &app.weapon_catalog, 10.);
+            assert!(app.arena.casts[0].pose(false, 10.).is_none());
+            if cancel {
+                assert!(app.sim.combatants[1].state.magic.casting.is_some());
+                assert!(app.arena.casts[1].pose(true, 20.).is_some());
+                app.handle_spell_action(1, game_logic::SpellAction::Cancel);
+                app.arena.events(&app.sim, &app.weapon_catalog, 20.);
+                assert!(app.arena.casts[1].pose(false, 20.2).is_some());
+            } else {
+                assert!(app.sim.combatants[1].state.magic.casting.is_none());
+                assert!(app.arena.casts[1].pose(false, 10.2).is_some());
+            }
+            app.arena.events(&app.sim, &app.weapon_catalog, 22.);
+            assert!(app.arena.casts[1].pose(false, 22.).is_none());
         }
     }
 

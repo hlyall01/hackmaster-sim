@@ -67,10 +67,16 @@ async function capture(browser, source) {
         return route.abort();
       }
     });
-    await captureScenes(page, async (key, title, options) => {
+    const captureFrame = async (key, title, options, sourcePage = page) => {
       if (images.has(key)) throw Error('Duplicate capture key ' + key);
-      images.set(key, {title, png:await page.screenshot(options)});
-    });
+      images.set(key, {title, png:await sourcePage.screenshot(options)});
+    };
+    try {
+      await captureScenes(page,captureFrame);
+    } catch (error) {
+      if (!images.size) throw error;
+      console.warn('::warning::Partial UI comparison after '+images.size+' scenes: '+error.message);
+    }
     return images;
   } finally { await context.close(); }
 }
@@ -106,6 +112,7 @@ try {
   const [before,after] = await Promise.all([capture(browser,previous),capture(browser,candidate)]);
   const views = [];
   for (const [key, {title,png}] of after) {
+    if (!before.has(key)) continue;
     const a = PNG.sync.read(before.get(key).png), b = PNG.sync.read(png);
     const area = changeArea(a,b);
     if (area) views.push(await writePair(key,title,a,b,area));
@@ -115,7 +122,7 @@ try {
     const a=PNG.sync.read(before.get('simulator').png), b=PNG.sync.read(after.get('simulator').png);
     views.push(await writePair('simulator','Simulator',a,b,{x:0,y:0,width:a.width,height:a.height}));
   }
-  const report = {revision:process.env.GITHUB_SHA || '', captured:after.size, changed, views};
+  const report = {revision:process.env.GITHUB_SHA || '', captured:[...after.keys()].filter(key => before.has(key)).length, changed, views};
   if (/^https:\/\/[a-z0-9]+\.hackmaster-sim\.pages\.dev\/?$/.test(previous)) {
     const metadata = await fetch(new URL('changes/report.json',previous), {signal:AbortSignal.timeout(15000)});
     if (metadata.ok && metadata.headers.get('content-type')?.includes('application/json')) {
@@ -125,5 +132,5 @@ try {
   }
   await writeFile(path.join(destination,'report.json'),JSON.stringify(report));
   await copyFile(new URL('./viewer.html',import.meta.url),path.join(destination,'index.html'));
-  console.log(changed+' of '+after.size+' views changed:',views.map(view=>view.title).join(', '));
+  console.log(changed+' of '+report.captured+' views changed:',views.map(view=>view.title).join(', '));
 } finally { await browser.close(); }

@@ -5,6 +5,72 @@ import { PNG } from 'pngjs';
 const editor = { x: 252, y: 39, width: 1000, height: 920 };
 const tools = { x: 0, y: 0, width: 1000, height: 650 };
 
+// Freeze presentation time so frames from short actions can be captured on a busy runner.
+async function captureArenaActions(context, shot) {
+  const page = await context.newPage();
+  try {
+    await page.goto('https://sim-gui.com/?guest=1');
+    await page.waitForFunction(() => document.querySelector('#loading')?.hidden);
+    await page.clock.install();
+    await page.clock.pauseAt(new Date(Date.now() + 1500));
+    const advance = ms => page.clock.runFor(ms);
+    async function click(x,y) {
+      await page.mouse.move(x,y);
+      await advance(48);
+      await page.mouse.down();
+      await advance(48);
+      await page.mouse.up();
+      await advance(48);
+    }
+    const clip = {x:244,y:84,width:972,height:882};
+    await click(330,978);
+    await click(423,978);
+    await click(1280,187);
+    await advance(205);
+    await shot('spell-first-person','Arena · cast Echo Strike',{clip},page);
+    await click(292,11);
+    await click(269,978);
+    await click(1280,187);
+    await advance(205);
+    await shot('spell-original','Arena · cast in original view',{clip},page);
+    await click(193,69);
+    await click(405,118);
+    await page.keyboard.type('Vill');
+    await advance(100);
+    await click(367,163);
+    await click(848,57);
+    await click(292,11);
+    await click(330,978);
+    await click(423,978);
+    // At the opening distance Vill shoots while Volfango closes. Sample after
+    // character travel has settled and compare just the foreground equipment.
+    const hands = {x:350,y:735,width:720,height:185};
+    for (let tick = 0; tick < 25; tick++) {
+      await click(355,11);
+      await advance(290);
+      const first = PNG.sync.read(await page.screenshot({clip:hands})).data;
+      await advance(100);
+      const second = PNG.sync.read(await page.screenshot({clip:hands})).data;
+      let changed = 0;
+      for (let i = 0; i < first.length; i += 4) {
+        if (Math.abs(first[i]-second[i]) > 18) changed++;
+      }
+      if (changed > 100) {
+        await shot('bow-draw','Arena · draw the recurve bow',{clip},page);
+        await click(269,978);
+        await advance(150);
+        await shot('bow-flight','Arena · arrow in flight',{clip},page);
+        return;
+      }
+      await advance(1000);
+    }
+    throw Error('Vill did not draw his bow during the capture.');
+  } finally {
+    await page.clock.resume();
+    await page.close();
+  }
+}
+
 export async function captureScenes(page, shot) {
   const wait = ms => page.waitForTimeout(ms);
   async function click(x, y) {
@@ -44,6 +110,12 @@ export async function captureScenes(page, shot) {
   await click(423, 978);
   await capture('arena-other-fighter', 'Arena · other fighter’s view', arena);
   await click(269, 978);
+  try {
+    await captureArenaActions(page.context(),shot);
+  } catch (error) {
+    console.warn('::warning::Arena action capture: '+error.message);
+  }
+  await page.bringToFront();
   await click(193, 69);
   await capture('core', 'Core', editor);
   await selectTab(editor.x+393, editor.y+49, 'Derived');

@@ -1,5 +1,8 @@
 //! Articulated billboard figures and first-person equipment share the same weapon art.
-use super::WeaponGroup;
+use super::{
+    WeaponGroup,
+    actions::{ActionPose, SpellGlow},
+};
 use eframe::egui::{self, Color32, Painter, Pos2, Shape, Stroke, Vec2};
 
 const INK: u32 = 0x23262c;
@@ -68,7 +71,7 @@ impl<'a> Art<'a> {
             down: egui::vec2(0., scale),
         }
     }
-    fn pt(&self, x: f32, y: f32) -> Pos2 {
+    pub(super) fn pt(&self, x: f32, y: f32) -> Pos2 {
         self.origin + self.right * x + self.down * y
     }
     pub(super) fn pose(&self, x: f32, y: f32, sx: f32, sy: f32, rotation: f32) -> Self {
@@ -387,6 +390,102 @@ fn shield(a: &Art) {
     );
 }
 
+// The same articulated stave and nocking point are used at both camera distances.
+fn drawn_bow(a: &Art, pull: f32, nock: Pos2) {
+    let tip = 7. + 4. * pull;
+    let height = 39. - 2.5 * pull;
+    for side in [-1., 1.] {
+        let limb = [
+            (0., 0.),
+            (-0.8, side * 10.),
+            (1.5, side * 24.),
+            (tip, side * height),
+        ];
+        a.line(INK, 3.9, &limb);
+        a.line(0xc79c69, 2.4, &limb);
+        a.line(
+            BRASS,
+            1.4,
+            &[(tip - 1., side * (height - 2.)), (tip, side * height)],
+        );
+        a.painter.line_segment(
+            [a.pt(tip, side * height), nock],
+            Stroke::new((a.right.length() * 0.55).max(0.55), color(LIGHT)),
+        );
+    }
+    a.line(GLOVE, 4., &[(0., -4.), (0., 4.)]);
+}
+
+fn nock_x(pull: f32) -> f32 {
+    7. + 21. * pull
+}
+
+// Raised wrists expose the sleeve behind the vambrace in first person.
+fn sleeve(a: &Art) {
+    a.plate(
+        &[(18., 37.), (29., 27.), (116., 108.), (83., 132.)],
+        0x423b39,
+    );
+    a.poly(
+        0x544740,
+        &[(19., 37.), (22., 34.), (90., 119.), (83., 132.)],
+    );
+}
+
+pub(super) fn first_person_bow(a: &Art, action: ActionPose, aim: Pos2, foe_scale: f32) {
+    let shot = action.shot;
+    let pull = shot.map_or(0., |s| s.draw());
+    let target = if shot.is_some_and(|s| !s.hit) {
+        aim + egui::vec2(32. * foe_scale, -12. * foe_scale)
+    } else {
+        aim
+    };
+    let rest = a.pt(nock_x(0.), 0.);
+    let full = a.origin + (a.origin - target).normalized() * (a.right.length() * 25.);
+    let nock = rest.lerp(full, pull);
+    drawn_bow(a, pull, nock);
+    if let Some(shot) = shot {
+        shot.arrow(
+            a.painter,
+            nock,
+            full,
+            target,
+            [
+                (a.right.length() * 29.).min(full.distance(target) * 0.9),
+                (foe_scale * 9.).max(5.),
+            ],
+            a.right.length() * 1.8,
+        );
+    }
+    let support = a.pose(0., 1., -0.57, 0.57, 0.15);
+    sleeve(&support);
+    gauntlet(&support);
+    let hand = rest.lerp(full, shot.map_or(0., |s| s.draw_hand()));
+    let grip = Art { origin: hand, ..*a }.pose(1.4, 1., 0.62, 0.62, -0.34);
+    sleeve(&grip);
+    gauntlet(&grip);
+    if let Some(spell) = action.spell {
+        spell.draw(a.painter, hand, a.right.length() * 7.);
+    }
+}
+
+pub(super) fn casting_hand(a: &Art, glow: SpellGlow) {
+    sleeve(a);
+    // Spread the steel-tipped fingers around the gathering light.
+    for (x, y, dx) in [
+        (-4., -12., -5.),
+        (-1.8, -16., -2.6),
+        (1.2, -17.5, 0.4),
+        (4.2, -14., 2.),
+    ] {
+        let finger = [(x, 0.), (x + dx * 0.65, y * 0.54), (x + dx, y)];
+        a.line(INK, 2.9, &finger);
+        a.line(STEEL, 1.9, &finger);
+    }
+    gauntlet(a);
+    glow.draw(a.painter, a.pt(-1., -17.), a.right.length() * 9.5);
+}
+
 pub(super) fn gauntlet(a: &Art) {
     a.plate(
         &[
@@ -566,7 +665,14 @@ pub(super) struct Loadout {
     pub cloth: u32,
 }
 
-pub(super) fn opponent(a: &Art, kit: &Loadout, swing: [f32; 2], stride: f32) {
+pub(super) fn opponent(
+    a: &Art,
+    kit: &Loadout,
+    swing: [f32; 2],
+    stride: f32,
+    action: ActionPose,
+    incoming: Pos2,
+) {
     if kit.mounted {
         horse(a);
     }
@@ -677,11 +783,45 @@ pub(super) fn opponent(a: &Art, kit: &Loadout, swing: [f32; 2], stride: f32) {
     // Embroidered device on the fighter's surcoat.
     b.line(0xc09c65, 0.75, &[(-2., -44.), (1., -40.), (4., -44.)]);
     b.line(0xc09c65, 0.75, &[(-2., -40.), (1., -36.), (4., -40.)]);
+    let bow =
+        action.shot.is_some() || (kit.hands[0] == WeaponGroup::Bows && action.spell.is_none());
+    let pull = action.shot.map_or(0., |s| s.draw());
+    let bow_art = b.pose(-14., -65. - 3. * pull, 0.72, 0.72, -0.08);
+    if bow {
+        drawn_bow(&bow_art, pull, bow_art.pt(nock_x(pull), 0.));
+        if let Some(shot) = action.shot {
+            let width = a.painter.clip_rect().width();
+            let target = incoming + egui::vec2(if shot.hit { 0. } else { width * 0.39 }, 0.);
+            shot.arrow(
+                a.painter,
+                bow_art.pt(nock_x(pull), 0.),
+                bow_art.pt(nock_x(1.), 0.),
+                target,
+                [
+                    (bow_art.right.length() * 13.).max(3.),
+                    (width * 0.10).clamp(18., 100.),
+                ],
+                width * 0.014,
+            );
+        }
+    }
     for hand in 0..2 {
         let side = if hand == 0 { -1. } else { 1. };
         let arm = b.pose(side * 13., -74., side, 1., 0.);
         let reach = swing[hand];
-        let fist = (6. + 7. * reach, 16. - 11. * reach);
+        let spell = action.spell.filter(|_| hand == usize::from(bow));
+        let fist = if bow && hand == 0 {
+            (1., 9. - 3. * pull)
+        } else if bow {
+            (
+                -27. + nock_x(pull) * 0.72,
+                9. - 3. * pull - nock_x(pull) * 0.058,
+            )
+        } else if let Some(glow) = spell {
+            (6. + 3. * glow.lift, 16. - 22. * glow.lift)
+        } else {
+            (6. + 7. * reach, 16. - 11. * reach)
+        };
         arm.plate(
             &[
                 (-4., 0.),
@@ -710,7 +850,7 @@ pub(super) fn opponent(a: &Art, kit: &Loadout, swing: [f32; 2], stride: f32) {
         arm.line(0xa0aaac, 0.85, &[(0., 1.6), (4., 1.), (6., -0.2)]);
         arm.line(0x65757b, 1.6, &[(4., 6.), (6.8, 12.)]);
         let grip = arm.pose(fist.0, fist.1, 0.7, 0.7, 0.24 - reach * 1.7);
-        if hand == 0 || kit.has_offhand {
+        if !bow && spell.is_none() && (hand == 0 || kit.has_offhand) {
             weapon(&grip, kit.hands[hand]);
         }
         grip.plate(
@@ -724,7 +864,14 @@ pub(super) fn opponent(a: &Art, kit: &Loadout, swing: [f32; 2], stride: f32) {
             ],
             0x756858,
         );
-        if hand == 1 && kit.shield {
+        if let Some(glow) = spell {
+            glow.draw(
+                b.painter,
+                grip.pt(1., -6.),
+                (grip.right.length() * 14.).max(4.),
+            );
+        }
+        if hand == 1 && kit.shield && !bow {
             shield(&grip.pose(0., 1., 1.7, 1.7, 0.));
         }
     }

@@ -1,6 +1,6 @@
 //! Original side-on duel with world-fixed distance marks.
-use super::sim::SimConfig;
 use super::{PlayerConfig, SimState, WeaponCatalog, WeaponGroup, group, held_offhand};
+use super::{actions::ActionPose, sim::SimConfig};
 use eframe::egui::{self, Color32, Pos2, Rect};
 
 /// Keep the opening view steady until a fighter needs more room on either side.
@@ -20,6 +20,7 @@ pub(super) fn draw(
     catalog: &WeaponCatalog,
     players: &[PlayerConfig; 2],
     colors: [Color32; 2],
+    actions: [ActionPose; 2],
 ) {
     let padding = 20.0;
     if rect.width() <= padding * 2.0 || rect.height() <= 0.0 {
@@ -70,7 +71,8 @@ pub(super) fn draw(
     let shift = (left - x0.min(x1)).max(0.0) - (x0.max(x1) - right).max(0.0);
     x0 += shift;
     x1 += shift;
-    let fighter_positions = [(0usize, x0, 1.0_f32), (1usize, x1, -1.0_f32)];
+    let direction = if x1 >= x0 { 1. } else { -1. };
+    let fighter_positions = [(0usize, x0, direction), (1usize, x1, -direction)];
     for (idx, x, facing) in fighter_positions {
         let combatant = &sim.combatants[idx];
         let player = &players[idx];
@@ -80,6 +82,18 @@ pub(super) fn draw(
         let hands = Hands {
             primary: group(catalog, &combatant.sheet.offense.weapon.name),
             secondary: held_offhand(combatant, player, catalog),
+            action: actions[idx],
+            aim: Pos2::new(
+                [x1, x0][idx],
+                ground_y
+                    - if super::incapacitated(&sim.combatants[1 - idx]) {
+                        6.
+                    } else if players[1 - idx].mounted {
+                        87.
+                    } else {
+                        24.
+                    },
+            ),
         };
         draw_person(
             painter,
@@ -157,7 +171,7 @@ fn draw_person(
     painter.line_segment([torso, Pos2::new(base.x - 6.0, base.y - 2.0)], stroke);
     painter.line_segment([torso, Pos2::new(base.x + 6.0, base.y - 2.0)], stroke);
     let arm_start = Pos2::new(base.x, base.y - 22.0);
-    let arm_end = Pos2::new(base.x + facing * 12.0, base.y - 18.0);
+    let arm_end = Pos2::new(base.x + facing * 12.0, base.y - 18.0 - hands.lift());
     painter.line_segment([arm_start, arm_end], stroke);
     draw_weapons(painter, arm_end, facing, hands);
 }
@@ -275,7 +289,10 @@ fn draw_mounted_person(
         rider_stroke,
     );
     let arm_start = Pos2::new(rider_torso.x + facing * 0.8, rider_torso.y + 2.0);
-    let arm_end = Pos2::new(arm_start.x + facing * 12.0, arm_start.y + 1.5);
+    let arm_end = Pos2::new(
+        arm_start.x + facing * 12.0,
+        arm_start.y + 1.5 - hands.lift(),
+    );
     painter.line_segment([arm_start, arm_end], rider_stroke);
     let weapon_anchor = arm_end;
     draw_weapons(painter, weapon_anchor, facing, hands);
@@ -284,9 +301,41 @@ fn draw_mounted_person(
 struct Hands {
     primary: WeaponGroup,
     secondary: Option<WeaponGroup>,
+    action: ActionPose,
+    aim: Pos2,
+}
+impl Hands {
+    fn lift(self) -> f32 {
+        if let Some(shot) = self.action.shot {
+            5. + 3. * shot.draw()
+        } else {
+            self.action.spell.map_or(0., |s| s.lift * 12.)
+        }
+    }
 }
 
 fn draw_weapons(painter: &egui::Painter, hand: Pos2, facing: f32, hands: Hands) {
+    if let Some(shot) = hands.action.shot {
+        let pull = shot.draw();
+        let pt = |x: f32, y: f32| hand + egui::vec2(x * facing, y);
+        let tip = -4. - 2. * pull;
+        let notch = -4. - 10. * pull;
+        for side in [-1., 1.] {
+            let limb = [hand, pt(-0.7, side * 6.), pt(tip, side * (12. - pull))];
+            painter.add(egui::Shape::line(
+                limb.to_vec(),
+                (2.1, Color32::from_gray(221)),
+            ));
+            painter.line_segment([limb[2], pt(notch, 0.)], (1., Color32::from_gray(169)));
+        }
+        painter.line_segment([pt(-12., 2.), pt(notch, 0.)], (2., Color32::from_gray(218)));
+        if let Some(spell) = hands.action.spell {
+            spell.draw(painter, pt(notch, -3.), 11.);
+        }
+        let aim = hands.aim - egui::vec2(0., if shot.hit { 0. } else { 20. });
+        shot.arrow(painter, pt(notch, 0.), pt(-14., 0.), aim, [16., 16.], 4.);
+        return;
+    }
     if let Some(weapon) = hands.secondary {
         let other_hand = hand + egui::vec2(-6.0 * facing, 3.0);
         painter.line_segment(
@@ -295,7 +344,12 @@ fn draw_weapons(painter: &egui::Painter, hand: Pos2, facing: f32, hands: Hands) 
         );
         draw_weapon_icon(painter, other_hand, facing, weapon);
     }
-    draw_weapon_icon(painter, hand, facing, hands.primary);
+    if let Some(spell) = hands.action.spell {
+        painter.circle_filled(hand, 2.4, Color32::from_gray(226));
+        spell.draw(painter, hand + egui::vec2(facing * 2., -5.), 11.);
+    } else {
+        draw_weapon_icon(painter, hand, facing, hands.primary);
+    }
 }
 
 fn draw_weapon_icon(painter: &egui::Painter, pos: Pos2, facing: f32, icon: WeaponGroup) {
@@ -474,6 +528,8 @@ mod tests {
                         Hands {
                             primary: WeaponGroup::Unarmed,
                             secondary: None,
+                            action: ActionPose::default(),
+                            aim: base,
                         },
                         false,
                     );
