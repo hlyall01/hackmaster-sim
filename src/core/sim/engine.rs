@@ -18,11 +18,13 @@ use super::combat::{
 use super::modifiers::{StatIdF32, StatIdI32};
 use super::movement::{max_range_for_weapon, range_modifier_for_weapon_with_scale};
 use super::types::{
-    AttackEvent, CalledShotDelayProfile, CombatEvent, CombatEventKind, Combatant,
+    AttackEvent, CombatEvent, CombatEventKind, Combatant,
     GridPos, KnockAsideEvent, SimActor, SimConfig, TacticalEvent,
     WeaponProfile, WeaponSlot,
 };
 use std::collections::{BTreeMap, HashMap};
+#[cfg(test)]
+use super::types::CalledShotDelayProfile;
 
 #[path = "spell_effect_engine.rs"]
 mod spell_effect_engine;
@@ -77,24 +79,9 @@ fn called_shot_delay_seconds(
     if !attacker.sheet.maneuvers.called_shot {
         return 0.0;
     }
-    use crate::core::rules::DamageExprCache;
-    use std::sync::LazyLock;
-
-    static D4: LazyLock<DamageExprCache> = LazyLock::new(|| DamageExprCache::new("1d4p"));
-    static TWO_D4: LazyLock<DamageExprCache> = LazyLock::new(|| DamageExprCache::new("2d4p"));
-    static FOUR_D4: LazyLock<DamageExprCache> = LazyLock::new(|| DamageExprCache::new("4d4p"));
-    static D2: LazyLock<DamageExprCache> = LazyLock::new(|| DamageExprCache::new("1d2"));
-
-    let dice = if defender.sheet.maneuvers.called_shot_deceptive_defender {
-        &FOUR_D4
-    } else {
-        match attacker.sheet.maneuvers.called_shot_delay_profile {
-            CalledShotDelayProfile::Standard if !is_ranged => &TWO_D4,
-            CalledShotDelayProfile::Standard | CalledShotDelayProfile::PrecisionCombatant => &D4,
-            CalledShotDelayProfile::PrecisionAiming => &D2,
-        }
-    };
-    dice.roll(rng, false).max(0) as f32
+    let matchup = attacker.sheet.maneuvers.called_shot_delay_profile
+        .against(defender.sheet.maneuvers.called_shot_deceptive_defender);
+    matchup.delay(is_ranged).dice.roll(rng, false) as f32
 }
 
 #[derive(Clone, Debug)]
@@ -3422,19 +3409,25 @@ mod tests {
     }
 
     #[test]
-    fn called_shot_delay_deceptive_defender_forces_four_d4p() {
+    fn called_shot_delay_against_deceptive_defender_depends_on_attacker_precision() {
         let mut attacker = Combatant::default();
         attacker.sheet.maneuvers.called_shot = true;
-        attacker.sheet.maneuvers.called_shot_delay_profile =
-            CalledShotDelayProfile::PrecisionAiming;
         let mut defender = Combatant::default();
         defender.sheet.maneuvers.called_shot_deceptive_defender = true;
-        let mut rng = SimRng::from_seed(5);
-        let delay = called_shot_delay_seconds(&attacker, &defender, false, &mut rng);
-        assert!(
-            delay >= 4.0,
-            "expected deceptive defender delay >= 4 (4d4p), got {delay}"
-        );
+        for (profile, melee_delay, ranged_delay) in [
+            (CalledShotDelayProfile::Standard, "4d4p", "4d4p"),
+            (CalledShotDelayProfile::PrecisionCombatant, "2d4p", "1d4p"),
+            (CalledShotDelayProfile::PrecisionAiming, "2d4p", "1d4p"),
+        ] {
+            attacker.sheet.maneuvers.called_shot_delay_profile = profile;
+            for (ranged, expected) in [(false, melee_delay), (true, ranged_delay)] {
+                for seed in 0..8 {
+                    let delay = called_shot_delay_seconds(&attacker, &defender, ranged, &mut SimRng::from_seed(seed));
+                    let ordinary_roll = roll_damage_expr(expected, &mut SimRng::from_seed(seed), false);
+                    assert_eq!(delay, ordinary_roll as f32, "{profile:?}, ranged={ranged}");
+                }
+            }
+        }
     }
 
     #[test]

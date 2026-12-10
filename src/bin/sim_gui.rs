@@ -2944,24 +2944,40 @@ fn render_weapon_setups_editor(
     ui.small("The weapon, offhand and shield below form the melee setup. Set styles and aiming in Combat Maneuvers. A dropped ranged weapon takes one second to pick up; locations are not tracked.");
 }
 
-fn render_called_shot_editor(ui: &mut egui::Ui, player: &mut PlayerConfig, weapon: &game_logic::WeaponPreset, label: &str) -> bool {
+fn render_called_shot_editor(ui: &mut egui::Ui, player: &mut PlayerConfig, opponent: &PlayerConfig, weapon: &game_logic::WeaponPreset, label: &str) -> bool {
     let changed = ui.add_enabled_ui(!player.tactical_policy.enabled, |ui| {
         ui.checkbox(&mut player.called_shot, label).changed()
     }).inner;
-    let (light, medium, heavy) = game_logic::called_shot_target_defense_bonuses_for_player(player);
+    let matchup = game_logic::called_shot_matchup(player, opponent);
+    let (light, medium, heavy) = game_logic::called_shot_armor_thresholds(
+        matchup, game_logic::called_shot_target_defense_bonus_for_player(player),
+    );
     let penalty = game_logic::called_shot_self_defense_penalty_for_player(player);
-    let delay = game_logic::called_shot_delay_expr_for_player(player, game_logic::is_ranged_weapon(weapon));
+    let delay = matchup.delay(game_logic::is_ranged_weapon(weapon)).expression;
     ui.add(egui::Label::new(egui::RichText::new(format!(
         "Target defense: light +{light}, medium +{medium}, heavy +{heavy}."
     )).small()).wrap(true));
     ui.add(egui::Label::new(egui::RichText::new(format!(
         "Your defense: -{penalty}. Extra aiming time: {delay} seconds."
     )).small()).wrap(true));
+    show_called_shot_matchup(ui, matchup);
     changed
 }
 
+fn show_called_shot_matchup(ui: &mut egui::Ui, matchup: sim::CalledShotMatchup) {
+    match matchup {
+        sim::CalledShotMatchup::Countered => {
+            ui.small("Your precision talent and Deceptive Defender cancel for this called shot.");
+        }
+        sim::CalledShotMatchup::DeceptiveDefender => {
+            ui.small(format!("Deceptive Defender adds +{} to the target’s defense roll.", matchup.defense_bonus()));
+        }
+        sim::CalledShotMatchup::Unopposed(_) => {}
+    }
+}
+
 fn render_ranged_combat_maneuvers(
-    ui: &mut egui::Ui, id_prefix: &str, player: &mut PlayerConfig,
+    ui: &mut egui::Ui, id_prefix: &str, player: &mut PlayerConfig, opponent: &PlayerConfig,
     weapons: &WeaponCatalog, armor: &ArmorCatalog, shields: &ShieldCatalog, talents: &TalentCatalog,
 ) {
     let Some(mut setup) = player.ranged_weapon_setup.clone() else { return; };
@@ -2971,7 +2987,7 @@ fn render_ranged_combat_maneuvers(
                 ui.strong(format!("Ranged setup — {}", setup.weapon));
                 render_default_weapon_style_selector(ui, &format!("{id_prefix}_ranged"), &mut ranged, weapons, armor, shields, talents);
                 let weapon = weapons.get(ranged.weapon_id).expect("validated ranged setup");
-                if render_called_shot_editor(ui, &mut ranged, weapon, "Called shot (ranged setup)") {
+                if render_called_shot_editor(ui, &mut ranged, opponent, weapon, "Called shot (ranged setup)") {
                     setup.called_shot = Some(ranged.called_shot);
                 }
                 if ranged.tactical_policy.enabled {
@@ -4160,7 +4176,7 @@ fn render_player_editor(
             });
             if player.ranged_weapon_setup.is_some() {
                 render_ranged_combat_maneuvers(
-                    ui, id_prefix, player, weapon_catalog, armor_catalog, shield_catalog, talent_catalog,
+                    ui, id_prefix, player, opponent, weapon_catalog, armor_catalog, shield_catalog, talent_catalog,
                 );
                 ui.separator();
                 ui.strong(format!("Melee setup — {}", weapon.name));
@@ -4206,7 +4222,7 @@ fn render_player_editor(
             }
             ui.checkbox(&mut player.hold_at_bay, "Hold at bay");
             let called_shot_label = if player.ranged_weapon_setup.is_some() { "Called shot (melee setup)" } else { "Called shot" };
-            render_called_shot_editor(ui, player, weapon, called_shot_label);
+            render_called_shot_editor(ui, player, opponent, weapon, called_shot_label);
             ui.horizontal(|ui| {
                 let can_power_attack =
                     game_logic::power_attack_available_for_player(player, weapon);
@@ -4542,28 +4558,21 @@ fn render_player_editor(
                 format!("Weapon speed: {:.1}", combatant.sheet.offense.weapon.speed),
                 breakdowns.get(game_logic::DerivedStatId::MainhandWeaponSpeed),
             );
-            if player.called_shot {
-                let (called_shot_light_bonus, called_shot_medium_bonus, called_shot_heavy_bonus) =
-                    game_logic::called_shot_target_defense_bonuses_for_player(player);
-                let called_shot_target_bonus_vs_opponent =
-                    game_logic::called_shot_target_defense_bonus_against_target(
-                        player,
-                        opponent,
-                        armor_catalog,
-                    );
-                let called_shot_self_penalty =
-                    game_logic::called_shot_self_defense_penalty_for_player(player);
-                let called_shot_delay_expr =
-                    game_logic::called_shot_delay_expr_for_player(player, roll.is_ranged_weapon);
+            let maneuvers = &combatant.sheet.maneuvers;
+            let target = &opponent_combatant.sheet.maneuvers;
+            let matchup = maneuvers.called_shot_delay_profile.against(target.called_shot_deceptive_defender);
+            let (called_shot_light_bonus, called_shot_medium_bonus, called_shot_heavy_bonus) =
+                game_logic::called_shot_armor_thresholds(matchup, maneuvers.called_shot_defense_bonus);
+            let called_shot_target_bonus_vs_opponent = matchup.precision_threshold(
+                target.called_shot_target_defense_bonus_base, maneuvers.called_shot_defense_bonus,
+            );
+            let called_shot_delay_expr = matchup.delay(roll.is_ranged_weapon).expression;
+            if maneuvers.called_shot {
+                let called_shot_self_penalty = maneuvers.called_shot_defense_penalty;
                 ui.label(format!(
                     "Called shot: target +{called_shot_target_bonus_vs_opponent} defense vs current target (light/medium/heavy +{called_shot_light_bonus}/+{called_shot_medium_bonus}/+{called_shot_heavy_bonus}), self -{called_shot_self_penalty} defense, speed +{called_shot_delay_expr}"
                 ));
-                if game_logic::called_shot_deceptive_defender_effect_active(opponent) {
-                    ui.label(format!(
-                        "Vs Deceptive Defender target: speed +{} and target +4 defense",
-                        game_logic::CALLED_SHOT_DECEPTIVE_DEFENDER_DELAY_EXPR
-                    ));
-                }
+                show_called_shot_matchup(ui, matchup);
             }
             if player.power_attack {
                 ui.label("Power attack: positive INT/DEX attack bonuses ignored, Strength damage doubled");
@@ -4624,23 +4633,6 @@ fn render_player_editor(
             ui.small("Charges double damage for knockback before calculating the distance.");
             let target_armor_dr = opponent_combatant.sheet.defense.armor_dr.max(0);
             let target_natural_dr = opponent_combatant.sheet.defense.natural_dr.max(0);
-            let called_shot_target_bonus_vs_opponent =
-                game_logic::called_shot_target_defense_bonus_against_target(
-                    player,
-                    opponent,
-                    armor_catalog,
-                );
-            let (called_shot_light_bonus, called_shot_medium_bonus, called_shot_heavy_bonus) =
-                game_logic::called_shot_target_defense_bonuses_for_player(player);
-            let called_shot_mainhand_delay_expr = if player.called_shot {
-                if game_logic::called_shot_deceptive_defender_effect_active(opponent) {
-                    game_logic::CALLED_SHOT_DECEPTIVE_DEFENDER_DELAY_EXPR
-                } else {
-                    game_logic::called_shot_delay_expr_for_player(player, roll.is_ranged_weapon)
-                }
-            } else {
-                ""
-            };
 
             ui.separator();
             ui.label("Defense");
@@ -4666,12 +4658,12 @@ fn render_player_editor(
                 &combatant, &opponent_combatant, &combatant.sheet.offense.weapon,
                 roll.is_ranged_weapon, true,
             );
-            if player.called_shot {
+            if maneuvers.called_shot {
                 derived_stat_line(
                     ui,
                     format!(
                         "Weapon speed: {} + {} (called shot)",
-                        combatant.sheet.offense.weapon.speed, called_shot_mainhand_delay_expr
+                        combatant.sheet.offense.weapon.speed, called_shot_delay_expr
                     ),
                     breakdowns.get(game_logic::DerivedStatId::MainhandWeaponSpeed),
                 );
@@ -4697,7 +4689,7 @@ fn render_player_editor(
             } else {
                 format!("{effective_damage_expr} + {strength_damage}")
             };
-            if player.called_shot {
+            if maneuvers.called_shot {
                 derived_stat_line(
                     ui,
                     format!(
@@ -6937,7 +6929,7 @@ mod tests {
             screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1000.0, 1600.0))),
             ..Default::default()
         }, |ctx| { egui::CentralPanel::default().show(ctx, |ui| {
-            render_ranged_combat_maneuvers(ui, "paired_test", &mut player, &app.weapon_catalog, &app.armor_catalog, &app.shield_catalog, &app.talent_catalog);
+            render_ranged_combat_maneuvers(ui, "paired_test", &mut player, &app.players[1], &app.weapon_catalog, &app.armor_catalog, &app.shield_catalog, &app.talent_catalog);
         }); });
         let mut text = String::new();
         for shape in output.shapes { text_of(&shape.shape, &mut text); }

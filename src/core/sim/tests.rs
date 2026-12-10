@@ -4595,6 +4595,34 @@ fn precision_combatant_halved_called_shot_bonus_can_turn_glance_into_precise_hit
 }
 
 #[test]
+fn precision_against_deceptive_defender_uses_ordinary_called_shot_defense() {
+    for profile in [CalledShotDelayProfile::PrecisionCombatant, CalledShotDelayProfile::PrecisionAiming] {
+        for armor_bonus in [4, 8, 16] {
+            for margin in [armor_bonus - 1, armor_bonus] {
+                let mut attacker = Combatant::default();
+                attacker.sheet.maneuvers.called_shot = true;
+                attacker.sheet.maneuvers.called_shot_delay_profile = profile;
+                attacker.sheet.maneuvers.called_shot_defense_bonus = 4;
+                // Include the +1 Deceptive Defender still gets on its first defense.
+                attacker.sheet.offense.attack_bonus = margin + 1;
+                let mut defender = Combatant::default();
+                defender.sheet.maneuvers.called_shot_deceptive_defender = true;
+                defender.sheet.maneuvers.called_shot_target_defense_bonus_base = armor_bonus;
+                defender.sheet.defense.armor_dr = 5;
+                let outcome = resolve_attack(
+                    &mut [attacker, defender], 0, 1, 0, false, 1.0, AttackMode::Normal,
+                    WeaponSlot::Primary, 0.0, None, &mut FixedRng(0),
+                );
+                assert_eq!(outcome.roll.defense_total, outcome.roll.defense_die + 1);
+                assert_eq!(outcome.roll.attack_total - outcome.roll.defense_total, margin);
+                let damage = outcome.damage_breakdown.expect("called shot hit");
+                assert_eq!(damage.effective_armor_dr, if margin == armor_bonus { 0 } else { 5 });
+            }
+        }
+    }
+}
+
+#[test]
 fn deceptive_defender_adds_four_defense_against_called_shot() {
     let attacker = combatant_basic(
         "Attacker".to_string(),

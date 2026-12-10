@@ -264,8 +264,6 @@ pub(crate) fn resolve_echo(
         precognition_triggered,
     ))
 }
-const DECEPTIVE_DEFENDER_CALLED_SHOT_DEFENSE_BONUS: i32 = 4;
-const CALLED_SHOT_PRECISION_BONUS_SCALE_BASE: i32 = 8;
 const TWELVE_PATHS_DAMAGE_PENALTY: i32 = 3;
 
 fn reaper_extra_dice_multiplier(
@@ -703,21 +701,6 @@ fn called_shot_defense_penalty(combatant: &Combatant) -> i32 {
     } else {
         0
     }
-}
-
-fn called_shot_defense_bonus(combatant: &Combatant) -> i32 {
-    combatant.sheet.maneuvers.called_shot_defense_bonus.max(0)
-}
-
-fn called_shot_precision_target_bonus(attacker: &Combatant, defender: &Combatant) -> i32 {
-    let defender_base = defender
-        .sheet
-        .maneuvers
-        .called_shot_target_defense_bonus_base
-        .max(1);
-    let attacker_scale = called_shot_defense_bonus(attacker).max(1);
-    let scaled = defender_base.saturating_mul(attacker_scale);
-    (scaled / CALLED_SHOT_PRECISION_BONUS_SCALE_BASE).max(1)
 }
 
 fn movement_melee_defense_bonus(state: &CombatantState) -> i32 { state.movement_spell_defense().0 }
@@ -2785,17 +2768,17 @@ fn resolve_attack_with_rules<const STYLES: bool>(
     let defender_fight_defensively_bonus =
         stance_defense_bonus(&combatants[defender_idx], defender_rules.has(StatIdI32::FlagPilgrimsPathStyle));
     let attacker_called_shot = called_shot_active(&combatants[attacker_idx]);
-    let attacker_called_shot_precision_bonus =
-        called_shot_precision_target_bonus(&combatants[attacker_idx], &combatants[defender_idx]);
-    let defender_called_shot_bonus = if attacker_called_shot
-        && combatants[defender_idx]
-            .sheet
-            .maneuvers
-            .called_shot_deceptive_defender
-    {
-        DECEPTIVE_DEFENDER_CALLED_SHOT_DEFENSE_BONUS
+    let (attacker_called_shot_precision_bonus, defender_called_shot_bonus) = if attacker_called_shot {
+        let attacker = &combatants[attacker_idx].sheet.maneuvers;
+        let defender = &combatants[defender_idx].sheet.maneuvers;
+        let matchup = attacker.called_shot_delay_profile.against(defender.called_shot_deceptive_defender);
+        let threshold = matchup.precision_threshold(
+            defender.called_shot_target_defense_bonus_base,
+            attacker.called_shot_defense_bonus,
+        );
+        (threshold, matchup.defense_bonus())
     } else {
-        0
+        (0, 0)
     };
     let mut attack_bonus = standard_attack_bonus(&combatants[attacker_idx], &attack_profile);
     combatants[attacker_idx].state.whistling_wind_next_attack_penalty = false;

@@ -160,7 +160,9 @@ const HOBBLER_ATTACK_PENALTY: i32 = 4;
 const RETURNER_DEFENSE_PENALTY: i32 = 4;
 pub const FIGHT_DEFENSIVELY_PENALTY_OPTIONS: [i32; 4] = [2, 4, 6, 8];
 const DEFAULT_FIGHT_DEFENSIVELY_PENALTY: i32 = FIGHT_DEFENSIVELY_PENALTY_OPTIONS[0];
-pub const CALLED_SHOT_DECEPTIVE_DEFENDER_DELAY_EXPR: &str = "4d4p";
+pub use sim::CALLED_SHOT_DECEPTIVE_DEFENDER_DELAY_EXPR;
+const DECEPTIVE_DEFENDER_CALLED_SHOT_NOTE: &str =
+    "Deceptive Defender grants +4 defense and a 4d4p delay against called shots. Against Precision Aiming or Precision Combatant, use the ordinary defense and delay for the shot.";
 pub const CALLED_SHOT_TARGET_DEFENSE_BONUS_LIGHT: i32 = 4;
 pub const CALLED_SHOT_TARGET_DEFENSE_BONUS_MEDIUM: i32 = 8;
 pub const CALLED_SHOT_TARGET_DEFENSE_BONUS_HEAVY: i32 = 16;
@@ -3456,7 +3458,7 @@ fn has_precision_combatant_effect(player: &PlayerConfig) -> bool {
         || player_has_talent(player, TALENT_ID_DUELIST)
 }
 
-fn has_deceptive_defender_effect(player: &PlayerConfig) -> bool {
+pub fn called_shot_deceptive_defender_effect_active(player: &PlayerConfig) -> bool {
     player_has_talent(player, TALENT_ID_DECEPTIVE_DEFENDER)
         || player_has_talent(player, TALENT_ID_CONTENDER)
         || player_has_talent(player, TALENT_ID_DUELIST)
@@ -3532,29 +3534,26 @@ pub fn called_shot_self_defense_penalty_for_player(player: &PlayerConfig) -> i32
     called_shot_defense_penalty_for_player(player)
 }
 
-pub fn called_shot_deceptive_defender_effect_active(player: &PlayerConfig) -> bool {
-    has_deceptive_defender_effect(player)
+pub fn called_shot_matchup(attacker: &PlayerConfig, target: &PlayerConfig) -> sim::CalledShotMatchup {
+    called_shot_delay_profile_for_player(attacker).against(called_shot_deceptive_defender_effect_active(target))
 }
 
 pub fn called_shot_delay_expr_for_player(player: &PlayerConfig, is_ranged: bool) -> &'static str {
-    match called_shot_delay_profile_for_player(player) {
-        sim::CalledShotDelayProfile::Standard => {
-            if is_ranged {
-                "1d4p"
-            } else {
-                "2d4p"
-            }
-        }
-        sim::CalledShotDelayProfile::PrecisionCombatant => "1d4p",
-        sim::CalledShotDelayProfile::PrecisionAiming => "1d2",
-    }
+    called_shot_delay_profile_for_player(player).against(false).delay(is_ranged).expression
+}
+
+pub fn called_shot_armor_thresholds(matchup: sim::CalledShotMatchup, attacker_bonus: i32) -> (i32, i32, i32) {
+    (
+        matchup.precision_threshold(CALLED_SHOT_TARGET_DEFENSE_BONUS_LIGHT, attacker_bonus),
+        matchup.precision_threshold(CALLED_SHOT_TARGET_DEFENSE_BONUS_MEDIUM, attacker_bonus),
+        matchup.precision_threshold(CALLED_SHOT_TARGET_DEFENSE_BONUS_HEAVY, attacker_bonus),
+    )
 }
 
 pub fn called_shot_target_defense_bonuses_for_player(player: &PlayerConfig) -> (i32, i32, i32) {
-    (
-        called_shot_target_defense_bonus_for_armor_type(player, ArmorType::Light),
-        called_shot_target_defense_bonus_for_armor_type(player, ArmorType::Medium),
-        called_shot_target_defense_bonus_for_armor_type(player, ArmorType::Heavy),
+    called_shot_armor_thresholds(
+        called_shot_delay_profile_for_player(player).against(false),
+        called_shot_target_defense_bonus_for_player(player),
     )
 }
 
@@ -3575,7 +3574,10 @@ pub fn called_shot_target_defense_bonus_against_target(
             })
             .unwrap_or(ArmorType::None)
     };
-    called_shot_target_defense_bonus_for_armor_type(attacker, target_armor_type)
+    called_shot_matchup(attacker, target).precision_threshold(
+        called_shot_target_defense_bonus_base_for_armor_type(target_armor_type),
+        called_shot_target_defense_bonus_for_player(attacker),
+    )
 }
 
 fn is_large_spear(weapon: &WeaponPreset) -> bool {
@@ -4743,13 +4745,11 @@ pub fn derived_stat_breakdowns(
             "Defense die is d20p."
         },
     );
-    if has_deceptive_defender_effect(player) {
+    if called_shot_deceptive_defender_effect_active(player) {
         melee_defense.note(
             "Deceptive Defender: +1 against each opponent’s initial attack (not included above).",
         );
-        melee_defense.note(
-            "Deceptive Defender: +4 against every Called Shot, and that attack is delayed 4d4p (not included above).",
-        );
+        melee_defense.note(DECEPTIVE_DEFENDER_CALLED_SHOT_NOTE);
     }
     if modifiers.chronoblur {
         melee_defense.note(chronoblur_defense_notes(player)[0].clone());
@@ -4792,13 +4792,11 @@ pub fn derived_stat_breakdowns(
     if called_shot_defense_penalty != 0 {
         ranged_defense.add_i32(-called_shot_defense_penalty, "Your active Called Shot");
     }
-    if has_deceptive_defender_effect(player) {
+    if called_shot_deceptive_defender_effect_active(player) {
         ranged_defense.note(
             "Deceptive Defender: +1 against each opponent’s initial attack (not included above).",
         );
-        ranged_defense.note(
-            "Deceptive Defender: +4 against every Called Shot, and that attack is delayed 4d4p (not included above).",
-        );
+        ranged_defense.note(DECEPTIVE_DEFENDER_CALLED_SHOT_NOTE);
     }
     if modifiers.chronoblur {
         ranged_defense.note(chronoblur_defense_notes(player)[1].clone());
@@ -5467,8 +5465,8 @@ fn build_combatant_profile(
         .equipment
         .armor
         .as_ref()
-        .map(|armor| called_shot_defense_bonus_with_modifiers(&modifiers, armor.armor_type))
-        .unwrap_or_else(|| called_shot_defense_bonus_with_modifiers(&modifiers, ArmorType::Light));
+        .map(|armor| called_shot_target_defense_bonus_base_for_armor_type(armor.armor_type))
+        .unwrap_or(CALLED_SHOT_TARGET_DEFENSE_BONUS_LIGHT);
     if offensive_dualwielding {
         defensive_dualwielding = perfect_two_weapon_fighting_active;
     }
@@ -7173,6 +7171,7 @@ mod tests {
         let mut contender = baseline.clone();
         add_talent(&mut contender, TALENT_ID_CONTENDER, None);
         let maneuvers = build_maneuvers(&contender);
+        assert_eq!(maneuvers.called_shot_target_defense_bonus_base, build_maneuvers(&baseline).called_shot_target_defense_bonus_base);
         assert_eq!(maneuvers.called_shot_defense_bonus, 4);
         assert_eq!(maneuvers.called_shot_defense_penalty, 2);
         assert_eq!(
@@ -7516,6 +7515,13 @@ mod tests {
         assert_eq!(
             called_shot_target_defense_bonus_against_target(&precision_attacker, &target, &armor),
             8
+        );
+
+        add_talent(&mut target, TALENT_ID_CONTENDER, None);
+        assert_eq!(called_shot_matchup(&precision_attacker, &target), sim::CalledShotMatchup::Countered);
+        assert_eq!(
+            called_shot_target_defense_bonus_against_target(&precision_attacker, &target, &armor),
+            16
         );
 
         target.npc_preset = Some(NpcPresetId::new(0));
@@ -10723,7 +10729,7 @@ mod tests {
             defense
                 .notes
                 .iter()
-                .any(|note| note.contains("every Called Shot"))
+                .any(|note| note == DECEPTIVE_DEFENDER_CALLED_SHOT_NOTE)
         );
     }
 

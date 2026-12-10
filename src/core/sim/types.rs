@@ -229,6 +229,69 @@ impl Default for CalledShotDelayProfile {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CalledShotMatchup {
+    Unopposed(CalledShotDelayProfile),
+    DeceptiveDefender,
+    Countered,
+}
+
+impl CalledShotDelayProfile {
+    pub fn against(self, deceptive_defender: bool) -> CalledShotMatchup {
+        match (self, deceptive_defender) {
+            (_, false) => CalledShotMatchup::Unopposed(self),
+            (Self::Standard, true) => CalledShotMatchup::DeceptiveDefender,
+            (_, true) => CalledShotMatchup::Countered,
+        }
+    }
+}
+
+pub struct CalledShotDelay {
+    pub expression: &'static str,
+    pub(crate) dice: DamageExprCache,
+}
+
+pub const CALLED_SHOT_DECEPTIVE_DEFENDER_DELAY_EXPR: &str = "4d4p";
+
+impl CalledShotDelay {
+    fn new(expression: &'static str) -> Self {
+        Self { expression, dice: DamageExprCache::new(expression) }
+    }
+}
+
+impl CalledShotMatchup {
+    pub fn delay(self, is_ranged: bool) -> &'static CalledShotDelay {
+        use std::sync::LazyLock;
+        static D2: LazyLock<CalledShotDelay> = LazyLock::new(|| CalledShotDelay::new("1d2"));
+        static D4: LazyLock<CalledShotDelay> = LazyLock::new(|| CalledShotDelay::new("1d4p"));
+        static TWO_D4: LazyLock<CalledShotDelay> = LazyLock::new(|| CalledShotDelay::new("2d4p"));
+        static FOUR_D4: LazyLock<CalledShotDelay> =
+            LazyLock::new(|| CalledShotDelay::new(CALLED_SHOT_DECEPTIVE_DEFENDER_DELAY_EXPR));
+
+        match self {
+            Self::DeceptiveDefender => &FOUR_D4,
+            Self::Unopposed(CalledShotDelayProfile::PrecisionAiming) => &D2,
+            Self::Unopposed(CalledShotDelayProfile::PrecisionCombatant) => &D4,
+            Self::Unopposed(CalledShotDelayProfile::Standard) | Self::Countered => {
+                if is_ranged { &D4 } else { &TWO_D4 }
+            }
+        }
+    }
+
+    pub fn defense_bonus(self) -> i32 {
+        if self == Self::DeceptiveDefender { 4 } else { 0 }
+    }
+
+    pub fn precision_threshold(self, armor_bonus: i32, attacker_bonus: i32) -> i32 {
+        let armor_bonus = armor_bonus.max(1);
+        if self == Self::Countered {
+            return armor_bonus;
+        }
+        // The attacker's bonus is expressed relative to the ordinary medium armor bonus.
+        (armor_bonus.saturating_mul(attacker_bonus.max(1)) / 8).max(1)
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct ManeuverProfile {
     pub hold_at_bay: bool,

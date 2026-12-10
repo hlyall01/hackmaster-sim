@@ -42,7 +42,8 @@ pub use modifiers::{
 };
 pub use movement::{max_range_for_bands, max_range_for_weapon_name, range_bands_for_weapon_name};
 pub use types::{
-    AttackEvent, AttackRollBreakdown, AttackSource, CalledShotDelayProfile, CombatEvent,
+    AttackEvent, AttackRollBreakdown, AttackSource, CALLED_SHOT_DECEPTIVE_DEFENDER_DELAY_EXPR,
+    CalledShotDelayProfile, CalledShotMatchup, CombatEvent,
     CombatEventKind, Combatant, CombatantCache, CombatantSheet, CombatantState,
     CombatantTacticalProfile, CriticalHit, DamageBreakdown, DamageDie, DefenseProfile, GridPos,
     KnockAsideEvent, KnockAsideRollBreakdown, ManeuverProfile, MobilityProfile, OffenseProfile,

@@ -326,6 +326,22 @@ export async function captureScenes(page, shot) {
   await primary(legacy?503:393, 'Derived');
   await capture('shield-dr', 'Derived · shield DR', {x:editor.x, y:editor.y+325, width:360, height:155});
 
+  // The default opponent, Volfango Drakos, has Deceptive Defender.
+  await page.route('**/api/roster/own', async route => {
+    const document = await page.evaluate(() => window.uiReleaseCharacter);
+    Object.assign(document.player, {
+      name: 'Precision fighter', called_shot: true, talents: [{id: 'precision_combatant', rank: 1}],
+      tactical_policy: {enabled: false, rules: []},
+    });
+    await route.fulfill({json: {id: 'own', name: 'Precision fighter', is_owner: 1, can_edit: 1, version: 1, document}});
+  });
+  await page.evaluate(() => window.hackmasterCloud.action(0, 'load', 'own'));
+  await page.waitForFunction(() => window.uiReleaseCharacter?.player.name === 'Precision fighter');
+  await primary(148, 'Combat maneuvers');
+  await capture('called-shot-maneuver', 'Called shot · Precision Combatant vs Deceptive Defender', editor);
+  await primary(legacy?503:393, 'Derived');
+  await capture('called-shot-derived', 'Derived · called-shot delay and armor threshold', editor);
+
   await page.goto('https://feature.sim-gui.com/');
   await page.locator('#request-submit:enabled').waitFor();
   await capture('requests', 'Feature requests');

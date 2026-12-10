@@ -414,7 +414,7 @@
     {
       "id": "deceptive_defender",
       "name": "Deceptive Defender",
-      "description": "Gain +1 Defense bonus versus an opponent's initial attack; subsequent attacks by the same opponent do not gain this bonus. If an opponent declares a Called Shot, increase their delay to 4d4p seconds and gain an additional +4 Defense versus that called shot.",
+      "description": "Gain +1 Defense against each opponent's first attack. Against a called shot, gain an additional +4 Defense and increase the delay to 4d4p seconds. If the attacker has Precision Aiming or Precision Combatant, use the ordinary called-shot delay and armor threshold and omit the additional +4.",
       "cost_bp": 17,
       "category": "Martial",
       "max_rank": 1,
@@ -684,7 +684,7 @@
     {
       "id": "precision_aiming",
       "name": "Precision Aiming",
-      "description": "For called shots, reduce delay time to 1-2 seconds and halve the passive defense bonus normally given to targets. No benefit when aiming center of mass.",
+      "description": "For called shots, reduce delay time to 1-2 seconds and halve the target's passive defense bonus. Against Deceptive Defender, use the ordinary called-shot delay and armor threshold. The target gains no extra +4. No benefit when aiming center of mass.",
       "cost_bp": 18,
       "category": "Martial",
       "max_rank": 1,
@@ -702,7 +702,7 @@
     {
       "id": "precision_combatant",
       "name": "Precision Combatant",
-      "description": "Called shots incur a d4p second delay during which you take only a -2 defense penalty. Opponents receive only half the normal defense bonus for a called shot.",
+      "description": "Called shots take 1d4p seconds and halve the target's passive defense bonus. Against Deceptive Defender, use the ordinary called-shot delay and armor threshold. The target gains no extra +4. Your own defense penalty is -2 in either case.",
       "cost_bp": 12,
       "category": "Martial",
       "max_rank": 1,
