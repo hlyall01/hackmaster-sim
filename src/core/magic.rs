@@ -151,15 +151,26 @@ pub enum SpellCastAi {
     #[serde(alias = "when_useful", alias = "when_in_range")]
     AtFightStart,
     Manual,
+    ActiveAtFightStart,
 }
 impl SpellCastAi {
-    pub const ALL: [Self; 3] = [Self::AtFightStart, Self::Manual, Self::AsOftenAsPossible];
+    pub const ALL: [Self; 4] = [
+        Self::AtFightStart,
+        Self::Manual,
+        Self::AsOftenAsPossible,
+        Self::ActiveAtFightStart,
+    ];
+
+    pub fn casts_during_combat(self) -> bool {
+        matches!(self, Self::AtFightStart | Self::AsOftenAsPossible)
+    }
 
     pub fn label(self) -> &'static str {
         match self {
             Self::AtFightStart => "Use once",
             Self::AsOftenAsPossible => "Use as much as possible",
             Self::Manual => "Manual",
+            Self::ActiveAtFightStart => "Active at the beginning of the fight",
         }
     }
 }
@@ -196,6 +207,14 @@ pub struct MagicLoadout {
 }
 
 impl MagicLoadout {
+    pub fn has_starting_spells(&self) -> bool {
+        self.auto_cast == AutoCast::SpellPolicies
+            && self
+                .spell_ai
+                .values()
+                .any(|mode| *mode == SpellCastAi::ActiveAtFightStart)
+    }
+
     pub fn ai_for(&self, id: &str) -> SpellCastAi {
         self.spell_ai
             .get(id)

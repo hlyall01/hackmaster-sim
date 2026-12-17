@@ -1,7 +1,7 @@
 //! Typed, immutable spell data shared by every combat host and editor.
 //! The JSON is bundled at build time; loading it performs no filesystem I/O.
 
-use super::{MagicLoadout, SpellCastAi, SpellComponents};
+use super::{DamageDelivery, EffectRule, EffectTarget, MagicLoadout, SpellCastAi, SpellComponents};
 use serde::Deserialize;
 use std::sync::LazyLock;
 
@@ -39,14 +39,21 @@ pub struct SpellCastingHelp {
     pub use_once: String,
     pub manual: String,
     pub as_often_as_possible: String,
+    #[serde(default = "SpellCastingHelp::default_active_help")]
+    pub active_at_fight_start: String,
 }
 
 impl SpellCastingHelp {
+    fn default_active_help() -> String {
+        "Begin the fight with the effect already active for its full duration.".into()
+    }
+
     pub fn for_mode(&self, mode: SpellCastAi) -> &str {
         match mode {
             SpellCastAi::AtFightStart => &self.use_once,
             SpellCastAi::Manual => &self.manual,
             SpellCastAi::AsOftenAsPossible => &self.as_often_as_possible,
+            SpellCastAi::ActiveAtFightStart => &self.active_at_fight_start,
         }
     }
 }
@@ -158,7 +165,55 @@ pub struct SpellCatalogEntry {
     pub echo_status: Option<EchoStatusText>,
 }
 
+fn all_effects_match(rule: &EffectRule, test: fn(&EffectRule) -> bool) -> bool {
+    match rule {
+        EffectRule::Sequence { effects } => {
+            !effects.is_empty() && effects.iter().all(|effect| all_effects_match(effect, test))
+        }
+        _ => test(rule),
+    }
+}
+
 impl SpellCatalogEntry {
+    /// Self buffs work at any opening distance. A carried explosive still needs an enemy nearby.
+    pub fn is_self_buff(&self) -> bool {
+        self.kind == SpellKind::EchoStrike
+            || self.mechanics.as_ref().is_some_and(|mechanics| {
+                mechanics.target == EffectTarget::Caster
+                    && all_effects_match(&mechanics.effect, |rule| {
+                        matches!(
+                            rule,
+                            EffectRule::TimedBuff { .. }
+                                | EffectRule::Strength { .. }
+                                | EffectRule::DamageWard
+                        )
+                    })
+            })
+    }
+
+    /// Only lasting effects can already be in play when a fight begins.
+    pub fn can_start_active(&self) -> bool {
+        self.kind == SpellKind::EchoStrike
+            || self.mechanics.as_ref().is_some_and(|mechanics| {
+                mechanics.values.duration > 0
+                    && all_effects_match(&mechanics.effect, |rule| {
+                        matches!(
+                            rule,
+                            EffectRule::TimedBuff { .. }
+                                | EffectRule::Strength { .. }
+                                | EffectRule::DamageWard
+                                | EffectRule::SummonMelee { .. }
+                                | EffectRule::RecoveryField { .. }
+                                | EffectRule::Damage {
+                                    delivery: DamageDelivery::MovingLine { .. }
+                                        | DamageDelivery::DelayedRadius { .. },
+                                    ..
+                                }
+                        )
+                    })
+            })
+    }
+
     /// Resolve catalog parameters once for both runtime and editor consumers.
     pub fn resolve_values(
         &self,
@@ -228,6 +283,7 @@ pub fn parse_spell_catalog(json: &str) -> Result<Vec<SpellCatalogEntry>, String>
             &spell.casting_help.use_once,
             &spell.casting_help.manual,
             &spell.casting_help.as_often_as_possible,
+            &spell.casting_help.active_at_fight_start,
         ]
         .iter()
         .any(|text| text.trim().is_empty())
@@ -412,6 +468,86 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn only_lasting_effects_can_start_active_and_only_self_buffs_ignore_range() {
+        let spell = |id: &str| spell_catalog().iter().find(|s| s.id == id).unwrap();
+        for id in [
+            "echo_strike",
+            "spell_chronoblur",
+            "spell_streamline",
+            "stoneskin",
+            "feat_of_strength",
+            "boost_strength",
+        ] {
+            assert!(spell(id).can_start_active(), "{id}");
+            assert!(spell(id).is_self_buff(), "{id}");
+        }
+        for id in [
+            "sweeping_agony",
+            "pugilism",
+            "stay_down",
+            "kinetic_overload",
+        ] {
+            assert!(spell(id).can_start_active(), "{id}");
+            assert!(!spell(id).is_self_buff(), "{id}");
+        }
+        for id in [
+            "aggravate_pain",
+            "missile",
+            "forceful_charge",
+            "impaling_missile",
+            "bash_face",
+            "repel",
+        ] {
+            assert!(!spell(id).can_start_active(), "{id}");
+            assert!(!spell(id).is_self_buff(), "{id}");
+        }
+        let mut instant = spell("kinetic_overload").clone();
+        instant.mechanics.as_mut().unwrap().values.duration = 0;
+        assert!(!instant.can_start_active());
+    }
+
+    #[test]
+    fn active_start_checks_every_sequence_member_and_accepts_legacy_help() {
+        let file: serde_json::Value =
+            serde_json::from_str(include_str!("../../../data/sim/spells.json")).unwrap();
+        let mut spell = file["spells"][1].clone();
+        spell["casting_help"]
+            .as_object_mut()
+            .unwrap()
+            .remove("active_at_fight_start");
+        let timed = spell["mechanics"]["effect"].clone();
+        spell["mechanics"]["effect"] = serde_json::json!({
+            "type": "sequence", "effects": [timed, {"type": "sequence", "effects": [timed]}]
+        });
+        let parse = |spell: &serde_json::Value| {
+            parse_spell_catalog(&serde_json::json!({"spells": [spell]}).to_string())
+                .unwrap()
+                .remove(0)
+        };
+        let buffs = parse(&spell);
+        assert!(buffs.can_start_active());
+        assert!(buffs.is_self_buff());
+        assert!(
+            !buffs
+                .casting_help
+                .for_mode(SpellCastAi::ActiveAtFightStart)
+                .is_empty()
+        );
+        spell["mechanics"]["values"]["radius"] = 5.into();
+        spell["mechanics"]["effect"]["effects"][1]["effects"][0] = serde_json::json!({
+            "type": "recovery_field",
+            "extra_seconds": 1,
+            "save": {"kind": "physical", "outcome": "negate"}
+        });
+        let mixed = parse(&spell);
+        assert!(mixed.can_start_active());
+        assert!(!mixed.is_self_buff());
+        spell["mechanics"]["effect"]["effects"][1]["effects"][0] =
+            serde_json::json!({"type":"extend_trauma"});
+        assert!(!parse(&spell).can_start_active());
     }
 
     #[test]

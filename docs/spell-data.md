@@ -57,12 +57,21 @@ For example, an empowerment can increase both range and damage:
 
 `ai_range` selects `spell_range`, `weapon_reach`, `sweep_distance` (speed times
 duration), or `any_enemy`. These gates govern scheduling, while effects check
-their actual target/geometry again when resolving. All automatic range checks
+their actual target/geometry again when resolving. Automatic casts during combat
 predict movement through cast completion. `at_fight_start` (Use once) makes one
 attempt, with self buffs eligible immediately. `as_often_as_possible` repeats
 when eligible after casting, channeling, fatigue and active-effect restrictions.
 The old `when_in_range` save value migrates to Use once. Casting includes the
 starting second, so prediction advances `casting_seconds - 1` ticks (minimum zero).
+
+The separate `active_at_fight_start` policy installs an effect during arena reset.
+Use `casting_help.active_at_fight_start` to describe the opening behavior in the
+editor. Older catalogs get generic help. Echo Strike and lasting buffs, wards,
+Strength effects, summons, recovery fields, moving lines and delayed explosions
+qualify. Every member of a sequence must qualify. Caster buffs ignore distance.
+Other effects check the nearest living enemy at the actual opening positions,
+using empowered targeting range for aimed spells and blast radius for carried
+charges. A skipped effect is never queued for later casting.
 
 ## Reusable operations
 

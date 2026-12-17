@@ -347,6 +347,32 @@ fn saves_use_ties_and_natural_ones_as_specified() {
 }
 
 #[test]
+fn active_at_fight_start_is_a_distinct_saved_policy_without_an_automatic_cast() {
+    let mut loadout = MagicLoadout::default();
+    loadout.learn_spell("stoneskin");
+    assert_eq!(loadout.ai_for("stoneskin"), SpellCastAi::AtFightStart);
+    assert!(!loadout.has_starting_spells());
+    loadout
+        .spell_ai
+        .insert("stoneskin".into(), SpellCastAi::ActiveAtFightStart);
+    let saved = serde_json::to_value(&loadout).unwrap();
+    assert_eq!(saved["spell_ai"]["stoneskin"], "active_at_fight_start");
+    let restored = serde_json::from_value::<MagicLoadout>(saved).unwrap();
+    assert_eq!(restored, loadout);
+    assert!(restored.has_starting_spells());
+    loadout.auto_cast = AutoCast::Manual;
+    assert!(!loadout.has_starting_spells());
+    assert_eq!(
+        restored.ai_for("stoneskin").label(),
+        "Active at the beginning of the fight"
+    );
+    assert!(!SpellCastAi::ActiveAtFightStart.casts_during_combat());
+    assert!(!SpellCastAi::Manual.casts_during_combat());
+    assert!(SpellCastAi::AtFightStart.casts_during_combat());
+    assert!(SpellCastAi::AsOftenAsPossible.casts_during_combat());
+}
+
+#[test]
 fn spell_selections_ai_and_empowerments_round_trip_without_essence_setup() {
     let mut loadout = MagicLoadout::default();
     for spell in spell_catalog() {

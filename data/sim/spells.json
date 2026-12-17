@@ -16,6 +16,7 @@
       "casting_help": {
         "use_once": "Cast once. Targeted spells start when predicted movement puts the enemy in range at completion; self buffs cast at the first available opening.",
         "manual": "Only cast Echo Strike when you press its button during combat.",
+        "active_at_fight_start": "Start with Echo Strike armed for its full duration. Your next successful attack triggers it.",
         "as_often_as_possible": "Cast first at the start of the fight, then recast when eligible and predicted movement puts an enemy within weapon reach at completion. An armed Echo Strike is not refreshed. Pending echoes continue independently."
       },
       "empowerments": [
@@ -84,6 +85,7 @@
       "casting_help": {
         "use_once": "Cast once. Targeted spells start when predicted movement puts the enemy in range at completion; self buffs cast at the first available opening.",
         "manual": "Only cast Chronoblur when you press its button during combat.",
+        "active_at_fight_start": "Start with Chronoblur active for its full duration. Its defense bonuses still require movement in the previous second.",
         "as_often_as_possible": "Recast when eligible and predicted movement puts an enemy in range at completion (weapon reach for self buffs). Active buffs, fields and channels are not refreshed."
       },
       "empowerments": [
@@ -137,6 +139,7 @@
       "casting_help": {
         "use_once": "Cast once. Targeted spells start when predicted movement puts the enemy in range at completion; self buffs cast at the first available opening.",
         "manual": "Only cast Streamline when you press its button during combat.",
+        "active_at_fight_start": "Start with the field centered on you. Damage averaging applies immediately to everyone in its radius.",
         "as_often_as_possible": "Recast when eligible and predicted movement puts an enemy in range at completion (weapon reach for self buffs). Active buffs, fields and channels are not refreshed."
       },
       "empowerments": [
@@ -202,6 +205,7 @@
       "casting_help": {
         "use_once": "Cast Stoneskin at the first available opening.",
         "manual": "Cast Stoneskin using its combat button.",
+        "active_at_fight_start": "Start protected by Stoneskin with its full duration, DR and number of blows. You can act immediately.",
         "as_often_as_possible": "Cast when eligible and an enemy is predicted to be within weapon reach at completion. Recast only after Stoneskin expires or absorbs its last blow."
       },
       "empowerments": [
@@ -281,6 +285,7 @@
       "casting_help": {
         "use_once": "Cast once. Targeted spells start when predicted movement puts the enemy in range at completion; self buffs cast at the first available opening.",
         "manual": "Cast Feat of Strength using its combat button.",
+        "active_at_fight_start": "Start with increased Strength until your first attack attempt or the end of the spell, whichever comes first.",
         "as_often_as_possible": "Recast when eligible and predicted movement puts an enemy in range at completion (weapon reach for self buffs). Active buffs, fields and channels are not refreshed."
       },
       "empowerments": [
@@ -350,6 +355,7 @@
       "casting_help": {
         "use_once": "Cast once. Targeted spells start when predicted movement puts the enemy in range at completion; self buffs cast at the first available opening.",
         "manual": "Cast Boost Strength using its combat button.",
+        "active_at_fight_start": "Roll the Strength bonus once when the fight begins and keep it for the spell's full duration.",
         "as_often_as_possible": "Recast when eligible and predicted movement puts an enemy in range at completion (weapon reach for self buffs). Active buffs, fields and channels are not refreshed."
       },
       "empowerments": [
@@ -488,6 +494,7 @@
       "casting_help": {
         "use_once": "Cast once. Targeted spells start when predicted movement puts the enemy in range at completion; self buffs cast at the first available opening.",
         "manual": "Cast Sweeping Agony using its combat button.",
+        "active_at_fight_start": "Start the sweep toward the nearest living enemy within its full travel distance. If no enemy is in range at the start, skip the spell.",
         "as_often_as_possible": "Recast when eligible and predicted movement puts an enemy in range at completion (weapon reach for self buffs). Active buffs, fields and channels are not refreshed."
       },
       "empowerments": [
@@ -925,6 +932,7 @@
       "casting_help": {
         "use_once": "Cast once. Targeted spells start when predicted movement puts the enemy in range at completion; self buffs cast at the first available opening.",
         "manual": "Cast Pugilism using its combat button.",
+        "active_at_fight_start": "Begin channeling immediately against the nearest living enemy in range. If no enemy is in range at the start, skip the spell.",
         "as_often_as_possible": "Recast when eligible and predicted movement puts an enemy in range at completion (weapon reach for self buffs). Active buffs, fields and channels are not refreshed."
       },
       "empowerments": [
@@ -1072,6 +1080,7 @@
       "casting_help": {
         "use_once": "Cast once. Targeted spells start when predicted movement puts the enemy in range at completion; self buffs cast at the first available opening.",
         "manual": "Only cast using the combat button.",
+        "active_at_fight_start": "Center the field on the nearest living enemy's opening position. If no enemy is in range at the start, skip the spell.",
         "as_often_as_possible": "Recast when eligible and predicted movement puts an enemy in range at completion (weapon reach for self buffs). Active buffs, fields and channels are not refreshed."
       },
       "empowerments": [
@@ -1141,6 +1150,7 @@
       "casting_help": {
         "use_once": "Cast once. Targeted spells start when predicted movement puts the enemy in range at completion; self buffs cast at the first available opening.",
         "manual": "Only cast using the combat button.",
+        "active_at_fight_start": "Start with the carried object charged and its full fuse running. If no living enemy starts within the blast radius, skip the spell.",
         "as_often_as_possible": "Recast when eligible and predicted movement puts an enemy in range at completion (weapon reach for self buffs). Active buffs, fields and channels are not refreshed."
       },
       "empowerments": [

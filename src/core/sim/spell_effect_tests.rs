@@ -725,7 +725,7 @@ fn old_range_policy_loads_as_the_single_once_policy() {
         assert_eq!(ai, SpellCastAi::AtFightStart);
         assert_eq!(serde_json::to_value(ai).unwrap(), "at_fight_start");
     }
-    assert_eq!(SpellCastAi::ALL.len(), 3);
+    assert_eq!(SpellCastAi::ALL.len(), 4);
 }
 
 #[test]
@@ -752,6 +752,208 @@ fn once_self_buff_still_casts_immediately_without_an_enemy_in_weapon_reach() {
             .state
             .has_active_effect("feat_of_strength")
     );
+}
+
+#[test]
+fn active_stoneskin_is_empowered_before_the_first_action_and_leaves_casting_free() {
+    let mut sim = arena("stoneskin", 10.0, SpellCastAi::ActiveAtFightStart);
+    let caster = &mut sim.combatants[0];
+    caster.magic.talents = MagicTalents::default();
+    caster.magic.loadout.spell_parameters = [
+        ("stoneskin_hits".into(), 1),
+        ("stoneskin_dr".into(), 2),
+        ("stoneskin_duration".into(), 1),
+    ]
+    .into();
+    caster.magic.loadout.learn_spell("missile");
+    sim.reset();
+
+    let state = &sim.combatants[0].state;
+    let buff = &state.active_effects[0];
+    let ward = buff.damage_ward.unwrap();
+    assert_eq!(
+        (ward.dr, ward.remaining_hits, buff.remaining_seconds),
+        (23, 2, 7200)
+    );
+    assert!(state.magic.casting.is_none() && state.magic.fatigue.is_none());
+    assert_eq!(state.magic.last_cast_at, None);
+    assert_eq!(state.magic.primary_recovery_until, 0.0);
+    sim.flush_spell_events();
+    assert!(!sim.combat_events.iter().any(|event| matches!(
+        &event.kind, CombatEventKind::Spell(s)
+            if matches!(s.kind, SpellEventKind::CastStarted | SpellEventKind::CastCompleted)
+    )));
+
+    sim.advance_spellcasting();
+    assert_eq!(starts(&sim), 1);
+    assert_eq!(sim.combatants[0].state.magic.last_cast_at, Some(0));
+    assert!(sim.combatants[1].state.hp < 1000);
+    assert!(sim.combatants[0].state.has_active_effect("stoneskin"));
+}
+
+#[test]
+fn active_stoneskin_protects_the_opening_blow_and_returns_only_on_reset() {
+    let mut sim = arena("stoneskin", 10.0, SpellCastAi::ActiveAtFightStart);
+    sim.combatants[0].sheet.defense.armor_dr = 10;
+    let fist = effect(&sim, "pugilism");
+    sim.deal_spell_wound(1, 0, &fist, 24);
+    assert_eq!(sim.combatants[0].state.hp, 997);
+    assert!(!sim.combatants[0].state.has_active_effect("stoneskin"));
+    assert!(sim.combatants[0].state.magic.owned_buffs.is_empty());
+    for _ in 0..12 {
+        sim.tick();
+    }
+    assert_eq!(starts(&sim), 0);
+    assert!(!sim.combatants[0].state.has_active_effect("stoneskin"));
+
+    sim.reset();
+    assert!(sim.combatants[0].state.has_active_effect("stoneskin"));
+    assert_eq!(sim.combatants[0].state.hp, 1000);
+}
+
+#[test]
+fn starting_buffs_use_the_same_strength_roll_and_streamline_radius_in_live_and_bulk() {
+    let mut live = arena("spell_streamline", 35.0, SpellCastAi::ActiveAtFightStart);
+    let loadout = &mut live.combatants[0].magic.loadout;
+    loadout.streamline_radius_ranks = 1;
+    loadout.learn_spell("boost_strength");
+    loadout
+        .spell_ai
+        .insert("boost_strength".into(), SpellCastAi::ActiveAtFightStart);
+    let mut bulk = live.clone();
+    bulk.bulk = Some(BulkContext::new(&bulk.combatants).into());
+    let mut expected = live.rng.clone();
+    let strength = live.combatants[0].magic.strength.base + expected.gen_range(1..=6u32) as u8;
+    let next = expected.next_u64();
+    for sim in [&mut live, &mut bulk] {
+        sim.reset();
+        assert_eq!(sim.combatants[0].current_strength().base, strength);
+        assert!(sim.combatants[1].state.streamline_averages_incoming_damage);
+        assert_eq!(sim.rng.next_u64(), next);
+    }
+}
+
+#[test]
+fn distant_defender_starts_with_only_self_buffs_before_the_first_enemy_cast() {
+    let mut sim = arena("missile", 100.0, SpellCastAi::AtFightStart);
+    let loadout = &mut sim.combatants[1].magic.loadout;
+    for spell in spell_catalog()
+        .iter()
+        .filter(|spell| spell.can_start_active())
+    {
+        loadout.learn_spell(&spell.id);
+        loadout
+            .spell_ai
+            .insert(spell.id.clone(), SpellCastAi::ActiveAtFightStart);
+    }
+    loadout.arms_restricted = true;
+    loadout.silenced = true;
+    loadout.use_essence_costs = true;
+    sim.reset();
+    let defender = &sim.combatants[1].state;
+    assert!(defender.magic.armed_echo.is_some());
+    assert!(!defender.magic.has_fields());
+    for id in [
+        "stoneskin",
+        "spell_chronoblur",
+        "spell_streamline",
+        "feat_of_strength",
+        "boost_strength",
+    ] {
+        assert!(defender.has_active_effect(id), "{id}");
+    }
+    sim.advance_spellcasting();
+    assert_eq!(starts(&sim), 1);
+    assert!(!sim.combatants[1].state.has_active_effect("stoneskin"));
+    assert_eq!(sim.combatants[1].state.hp, 1000);
+}
+
+#[test]
+fn starting_fields_check_actual_opening_range_once() {
+    for (id, range) in [
+        ("sweeping_agony", 40.0),
+        ("pugilism", 60.0),
+        ("stay_down", 60.0),
+        ("kinetic_overload", 10.0),
+    ] {
+        let inside = arena(id, range, SpellCastAi::ActiveAtFightStart);
+        assert!(inside.combatants[0].state.magic.has_fields(), "{id}");
+        assert_eq!(inside.combatants[1].state.hp, 1000);
+        assert_eq!(starts(&inside), 0);
+        assert!(inside.combat_events.iter().any(|e| matches!(
+            &e.kind, CombatEventKind::Spell(s)
+                if s.kind == SpellEventKind::ActiveAtFightStart && s.time == 0
+        )));
+
+        let mut outside = arena(id, range + 1.0, SpellCastAi::ActiveAtFightStart);
+        assert!(!outside.combatants[0].state.magic.has_fields(), "{id}");
+        assert!(outside.combatants[0].state.magic.channeling.is_none());
+        assert!(outside.combat_events.iter().any(|e| matches!(
+            &e.kind, CombatEventKind::Spell(s) if s.kind == SpellEventKind::ActivationSkipped
+        )));
+        outside.actors[1].position.x = outside.actors[0].position.x + 1;
+        outside.advance_spellcasting();
+        assert_eq!(starts(&outside), 0);
+        assert!(!outside.combatants[0].state.magic.has_fields(), "{id}");
+    }
+}
+
+#[test]
+fn starting_effects_coexist_and_advance_on_the_normal_clock_in_live_and_bulk() {
+    let mut live = arena("kinetic_overload", 8.0, SpellCastAi::ActiveAtFightStart);
+    let loadout = &mut live.combatants[0].magic.loadout;
+    for id in ["stay_down", "sweeping_agony", "pugilism", "echo_strike"] {
+        loadout.learn_spell(id);
+        loadout
+            .spell_ai
+            .insert(id.into(), SpellCastAi::ActiveAtFightStart);
+    }
+    let mut bulk = live.clone();
+    bulk.bulk = Some(BulkContext::new(&bulk.combatants).into());
+    for sim in [&mut live, &mut bulk] {
+        sim.reset();
+        let magic = &sim.combatants[0].state.magic;
+        assert_eq!(magic.armed_echo.as_ref().unwrap().expires_at, 15);
+        assert_eq!(magic.oppressive_fields[0].center, sim.actors[1].position);
+        assert_eq!(magic.oppressive_fields[0].expires_at, 10);
+        assert_eq!(magic.sweeping_fields[0].started_at, 0);
+        assert_eq!(magic.fists.as_ref().unwrap().expires_at, 120);
+        assert!(magic.channeling.is_some());
+        assert_eq!(magic.charged_objects[0].detonates_at, 30);
+        assert!(magic.casting.is_none() && magic.fatigue.is_none());
+        sim.stop_channeling(0).unwrap();
+        assert!(sim.combatants[0].state.magic.fists.is_none());
+        sim.elapsed_seconds = 29;
+        sim.advance_spellcasting();
+        assert_eq!(sim.combatants[1].state.hp, 1000);
+        assert!(sim.combatants[0].state.magic.armed_echo.is_none());
+        sim.elapsed_seconds = 30;
+        sim.advance_spellcasting();
+        assert!(sim.combatants[1].state.hp < 1000);
+        assert!(!sim.combatants[0].state.magic.has_fields());
+        assert_eq!(starts(sim), 0);
+    }
+}
+
+#[test]
+fn starting_spells_use_empowered_range_and_ignore_invalid_policies() {
+    let mut sim = arena("pugilism", 65.0, SpellCastAi::ActiveAtFightStart);
+    let loadout = &mut sim.combatants[0].magic.loadout;
+    loadout.spell_parameters.insert("pugilism_range".into(), 1);
+    loadout.learn_spell("missile");
+    for id in ["missile", "stoneskin"] {
+        loadout
+            .spell_ai
+            .insert(id.into(), SpellCastAi::ActiveAtFightStart);
+    }
+    sim.reset();
+    assert!(sim.combatants[0].state.magic.fists.is_some());
+    assert!(!sim.combatants[0].state.has_active_effect("stoneskin"));
+    assert_eq!(sim.combatants[1].state.hp, 1000);
+    sim.combatants[0].magic.fist_attack = 1000;
+    sim.advance_spellcasting();
+    assert!(sim.combatants[1].state.hp < 1000);
+    assert_eq!(starts(&sim), 0);
 }
 
 #[test]

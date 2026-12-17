@@ -162,6 +162,8 @@ impl From<&AttackRollBreakdown> for EchoRoll {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SpellEventKind {
+    ActiveAtFightStart,
+    ActivationSkipped,
     CastStarted,
     CastCompleted,
     CastFailed,
@@ -193,7 +195,7 @@ pub(super) struct PreparedSpellPolicies(std::sync::Arc<[&'static SpellCatalogEnt
 impl PreparedSpellPolicies {
     pub(super) fn new(loadout: &MagicLoadout) -> Self {
         Self(spell_catalog().iter().filter(|spell| loadout.knows_spell(&spell.id)
-            && loadout.ai_for(&spell.id) != crate::core::magic::SpellCastAi::Manual).collect())
+            && loadout.ai_for(&spell.id).casts_during_combat()).collect())
     }
 
     pub(super) fn candidates(plan: Option<&Self>) -> impl Iterator<Item = &'static SpellCatalogEntry> + '_ {
@@ -285,7 +287,7 @@ impl MagicState {
             && self.sweeping_fields.is_empty() && self.fists.is_none())
     }
 
-    fn event_fmt(&mut self, kind: SpellEventKind, spent: u32, message: std::fmt::Arguments<'_>) {
+    pub(super) fn event_fmt(&mut self, kind: SpellEventKind, spent: u32, message: std::fmt::Arguments<'_>) {
         if !self.quiet {
             self.event(kind, spent, message.to_string());
         }
@@ -908,6 +910,55 @@ impl Combatant {
             );
             return;
         }
+        self.install_spell_effect(&cast, now);
+        self.state.magic.event_fmt(
+            SpellEventKind::CastCompleted,
+            cast.cost,
+            format_args!("{} cast successfully", cast.definition.name),
+        );
+        if cast.definition.channelled {
+            self.state.magic.event_fmt(
+                SpellEventKind::ChannelStarted,
+                0,
+                format_args!("Channelling {}", cast.definition.name),
+            );
+            self.state.magic.channeling = Some(cast);
+        } else {
+            self.begin_spell_fatigue(
+                now,
+                self.magic
+                    .talents
+                    .fatigue_seconds(cast.definition.casting_seconds),
+            );
+        }
+    }
+
+    /// The cast took place before the arena clock started. A channel still
+    /// occupies the caster and can be interrupted or stopped as usual.
+    pub(super) fn activate_starting_spell(&mut self, request: SpellRequest) {
+        let spell = CastingSpell {
+            started_at: 0,
+            completes_at: 0,
+            cost: 0,
+            essence_index: request.essence_index,
+            definition: request.definition,
+            effect: request.effect,
+        };
+        self.install_spell_effect(&spell, 0);
+        self.state.magic.event_fmt(
+            SpellEventKind::ActiveAtFightStart,
+            0,
+            format_args!(
+                "{} is active at the beginning of the fight.",
+                spell.definition.name
+            ),
+        );
+        if spell.definition.channelled {
+            self.state.magic.channeling = Some(spell);
+        }
+    }
+
+    fn install_spell_effect(&mut self, cast: &CastingSpell, now: u32) {
         match &cast.effect {
             SpellEffect::EchoStrike(options) => {
                 self.state.magic.next_cast_id += 1;
@@ -928,27 +979,6 @@ impl Combatant {
             SpellEffect::TimedBuff(buff) => {
                 self.install_cast_buff(buff.clone(), cast.definition.channelled)
             }
-        }
-
-        self.state.magic.event_fmt(
-            SpellEventKind::CastCompleted,
-            cast.cost,
-            format_args!("{} cast successfully", cast.definition.name),
-        );
-        if cast.definition.channelled {
-            self.state.magic.event_fmt(
-                SpellEventKind::ChannelStarted,
-                0,
-                format_args!("Channelling {}", cast.definition.name),
-            );
-            self.state.magic.channeling = Some(cast);
-        } else {
-            self.begin_spell_fatigue(
-                now,
-                self.magic
-                    .talents
-                    .fatigue_seconds(cast.definition.casting_seconds),
-            );
         }
     }
 
@@ -982,7 +1012,7 @@ impl Combatant {
         if self.state.magic.spell_plan.is_some() { return self.state.magic.eligible_policy; }
         use crate::core::magic::SpellCastAi;
         let eligible = |id: &str| match self.magic.loadout.ai_for(id) {
-            SpellCastAi::Manual => false,
+            SpellCastAi::Manual | SpellCastAi::ActiveAtFightStart => false,
             SpellCastAi::AtFightStart => !self
                 .state
                 .magic
@@ -1029,7 +1059,7 @@ impl Combatant {
                     continue;
                 }
                 let ai = self.magic.loadout.ai_for(&spell.id);
-                if !self.magic.loadout.knows_spell(&spell.id) || ai == SpellCastAi::Manual {
+                if !self.magic.loadout.knows_spell(&spell.id) || !ai.casts_during_combat() {
                     continue;
                 }
                 if started && matches!(ai, SpellCastAi::AtFightStart) {

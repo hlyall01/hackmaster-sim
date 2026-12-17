@@ -3,8 +3,9 @@
 Open **Customize → Spells**, add a spell, choose its empowerments and casting AI,
 and apply the settings to reset combat. Spells are separate from Talents. EP is
 ignored: no essence setup, spending, proficiency requirement, or EP-based
-empowerment cap. Explicitly assigned spells are castable regardless of character level; casting
-time, components, equipment failure, and fatigue still apply. Volatility is disabled.
+empowerment cap. Explicitly assigned spells are castable regardless of character level.
+Casting during combat still uses casting time, components, equipment failure and fatigue.
+Volatility is disabled.
 
 ## Available spells
 
@@ -36,8 +37,8 @@ and Quiet River bypass all DR, including Stoneskin, without spending a blow.
 The combat panel shows the remaining blows, DR and time.
 
 Old Chronoblur and Streamline talent selections are recognized and moved into
-known spells. They now require casting; they are not free active buffs at the
-start of combat. Volfango knows Echo Strike without requiring any essence setup. Both Volfango
+known spells. They default to **Use once** unless you select another mode.
+Volfango knows Echo Strike without requiring any essence setup. Both Volfango
 presets have all fatigue talents, including five ranks of Diminish Spell Fatigue.
 Utility spells with no supported combat effect are omitted from the picker.
 
@@ -112,8 +113,22 @@ Unsupported uses are explicit rather than selectable spells with no effect:
   opening. Failure, interruption or cancellation still uses that attempt.
 - **Manual:** use the cast button in the live combat panel. An offensive spell
   targets the nearest enemy and checks actual range on completion.
+- **Active at the beginning of the fight** puts a lasting effect in play before
+  the first action. It starts with the full duration and selected empowerments.
+  Setup costs no combat time, EP, fatigue or weapon recovery and skips component
+  and equipment failure checks. Pugilism still requires ongoing channeling.
+  Expired, discharged and dismissed effects stay off until the next reset
+  unless you cast them manually.
 
-All automatic range checks predict the target's position when casting finishes.
+Echo Strike, Chronoblur, Streamline, Stoneskin, Feat of Strength and Boost Strength
+can start active at any distance. Boost Strength rolls once per fight at setup.
+Other starting effects require a living enemy in range at the opening positions.
+Stay Down centers on the nearest enemy and Pugilism starts channeling against
+the nearest enemy in reach. Sweeping Agony checks its full travel distance.
+Kinetic Overload checks its blast radius and starts with the full fuse.
+If nobody is in range, the effect is skipped for that fight with no automatic retry.
+
+Automatic casts during combat predict the target's position when casting finishes.
 Selected range amplification is included. Repeating self buffs use weapon reach;
 forward Sweeping Agony uses its sweep distance, and Forceful Charge can move
 toward any living enemy. The former **Cast when in range** option is now merged

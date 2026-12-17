@@ -461,14 +461,21 @@ impl SimState {
         self.active_field_owners.clear();
         self.streamline_inputs.clear();
         self.duel_in_intimidation_range = None;
+        let mut has_starting_spells = false;
         for (index, combatant) in self.combatants.iter_mut().enumerate() {
             combatant.reset_state();
+            has_starting_spells |= combatant.magic.loadout.has_starting_spells();
             if let Some(bulk) = &self.bulk {
                 combatant.state.magic.quiet = true;
                 combatant.install_spell_plan(bulk.spell_plans[index].clone());
             }
         }
         self.refresh_intimidation();
+        if has_starting_spells {
+            self.activate_starting_spells();
+            self.refresh_streamline_coverage();
+            self.flush_spell_events();
+        }
         self.tick_accum = 0.0;
         self.closing_after_knockback = None;
         self.hold_at_bay = HoldAtBayState::default();

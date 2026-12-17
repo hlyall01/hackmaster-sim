@@ -199,6 +199,7 @@ struct SimGuiApp {
     job_message: Option<String>,
     derived_cache: [Option<DerivedCache>; 2],
     stop_distance_players: Option<[PlayerConfig; 2]>,
+    starting_spell_players: Option<Box<[PlayerConfig; 2]>>,
     running: bool,
     pending_sim_seconds: f64,
     spell_error: Option<(usize, String)>,
@@ -353,6 +354,7 @@ impl SimGuiApp {
             derived_cache: [None, None],
             macro_panels: Default::default(),
             stop_distance_players: None,
+            starting_spell_players: None,
             running: false,
             pending_sim_seconds: 0.0,
             spell_error: None,
@@ -480,6 +482,9 @@ impl SimGuiApp {
             &self.talent_catalog,
         );
         self.sim.reset_with_combatants(combatants);
+        self.starting_spell_players = self.players.iter()
+            .any(|player| player.magic.has_starting_spells())
+            .then(|| Box::new(self.players.clone()));
     }
 
     fn prepare_to_advance(&mut self) {
@@ -487,7 +492,10 @@ impl SimGuiApp {
         // at second zero is already part of the fight and must survive Start.
         let has_spell_action = self.sim.combatants.iter()
             .any(|actor| actor.state.magic.last_cast_at.is_some());
-        if self.sim.done || (self.sim.elapsed_seconds == 0 && !has_spell_action) {
+        // Applying spells already rolled any starting buffs. Preserve those
+        // rolls and manual dismissals until the player edits the setup.
+        let already_prepared = self.starting_spell_players.as_deref() == Some(&self.players);
+        if self.sim.done || (self.sim.elapsed_seconds == 0 && !has_spell_action && !already_prepared) {
             self.reset_positions();
         }
     }
@@ -4827,9 +4835,12 @@ fn render_magic_editor_with_catalog(
                     });
                     ui.label(&spell.description);
                     if !magic.knows_spell(&spell.id) { return; }
+                    let available = |mode| mode != SpellCastAi::ActiveAtFightStart || spell.can_start_active();
                     let mut ai = magic.ai_for(&spell.id);
+                    if !available(ai) { ai = SpellCastAi::Manual; }
                     egui::ComboBox::from_id_source("casting_ai").selected_text(ai.label()).show_ui(ui, |ui| {
                         for choice in SpellCastAi::ALL {
+                            if !available(choice) { continue; }
                             ui.selectable_value(&mut ai, choice, choice.label());
                         }
                     });
@@ -6519,6 +6530,27 @@ mod tests {
     }
 
     #[test]
+    fn starting_spells_preserve_dismissal_until_the_setup_changes() {
+        let mut app = manual_spell_app();
+        app.players[0].magic.spell_ai.insert(
+            "echo_strike".into(),
+            hackmaster_sim::core::magic::SpellCastAi::ActiveAtFightStart,
+        );
+        app.reset_positions();
+        assert!(app.sim.combatants[0].state.magic.armed_echo.is_some());
+        app.handle_spell_action(0, game_logic::SpellAction::DismissEcho);
+        assert!(app.spell_error.is_none());
+        app.prepare_to_advance();
+        assert!(app.sim.combatants[0].state.magic.armed_echo.is_none());
+
+        app.players[0].magic.echo_strike.extra_duration_seconds = 5;
+        app.prepare_to_advance();
+        let magic = &app.sim.combatants[0].state.magic;
+        assert_eq!(magic.armed_echo.as_ref().unwrap().expires_at, 20);
+        assert!(magic.last_cast_at.is_none());
+    }
+
+    #[test]
     fn manual_echo_at_second_zero_survives_start_and_arms() {
         let mut app = manual_spell_app();
         app.handle_spell_action(0, game_logic::SpellAction::Cast("echo_strike".into()));
@@ -7041,11 +7073,17 @@ mod tests {
                 player.magic.learn_spell(&original.id);
                 player.magic.spell_ai.insert(original.id.clone(), mode);
                 let mut spell = original.clone();
-                let expected = format!("JSON help for {} in {}", spell.id, mode.label());
-                match mode {
+                let shown = if mode == SpellCastAi::ActiveAtFightStart && !spell.can_start_active() {
+                    SpellCastAi::Manual
+                } else {
+                    mode
+                };
+                let expected = format!("JSON help for {} in {}", spell.id, shown.label());
+                match shown {
                     SpellCastAi::AtFightStart => spell.casting_help.use_once = expected.clone(),
                     SpellCastAi::Manual => spell.casting_help.manual = expected.clone(),
                     SpellCastAi::AsOftenAsPossible => spell.casting_help.as_often_as_possible = expected.clone(),
+                    SpellCastAi::ActiveAtFightStart => spell.casting_help.active_at_fight_start = expected.clone(),
                 }
                 let ctx = egui::Context::default();
                 let input = egui::RawInput {
@@ -7060,12 +7098,13 @@ mod tests {
                 let mut text = String::new();
                 for shape in output.shapes { collect_text(&shape.shape, &mut text); }
                 assert!(text.contains(&expected), "Missing catalog help: {text}");
-                assert!(text.contains(mode.label()));
+                assert!(text.contains(shown.label()));
+                if shown != mode { assert!(!text.contains(mode.label())); }
                 assert!(!text.contains("recommended timing"));
                 if spell.kind != SpellKind::EchoStrike {
                     assert!(!text.to_lowercase().contains("echo"));
                 }
-                assert_eq!(player.magic.ai_for(&spell.id), mode);
+                assert_eq!(player.magic.ai_for(&spell.id), shown);
             }
         }
     }

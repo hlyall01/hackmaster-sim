@@ -108,10 +108,66 @@ export async function captureScenes(page, shot) {
   async function selectTab(x, y, title) {
     if (!await activateTab(x, y)) throw Error('Could not select the '+title+' tab. Check its capture coordinates.');
   }
-  await page.goto('https://sim-gui.com/');
-  await page.waitForFunction(() => document.querySelector('#loading')?.hidden &&
-    window.uiReleaseCharacter && JSON.parse(window.hackmasterCloud.snapshot(0)).characters.length === 2);
+  async function captureStoneskin() {
+    await page.waitForFunction(() => !JSON.parse(window.hackmasterCloud.snapshot(0)).busy, null, {timeout: 6000});
+    await page.route('**/api/roster/own', async route => {
+      const document = await page.evaluate(() => window.uiReleaseCharacter);
+      Object.assign(document.player, {
+        name: 'Ward caster', armor_id: 'None', shield_id: 'None', talents: [], called_shot: false,
+        magic: {known_spells: ['stoneskin'], spell_parameters: {
+          stoneskin_hits: 1, stoneskin_dr: 2, stoneskin_duration: 1,
+        }},
+      });
+      await route.fulfill({json: {id: 'own', name: 'Ward caster', is_owner: 1, can_edit: 1, version: 1, document}});
+    }, {times: 1});
+    await page.evaluate(() => window.hackmasterCloud.action(0, 'load', 'own'));
+    await page.waitForFunction(() => window.uiReleaseCharacter?.player.name === 'Ward caster', null, {timeout: 6000});
+    await wait(400);
+    await click(editor.x+338, editor.y+49);
+    await page.waitForFunction(() => window.uiReleaseCharacter.player.magic.spell_ai?.stoneskin === 'at_fight_start',
+      null, {timeout: 4000});
+    await capture('stoneskin', 'Stoneskin · empowerments',
+      {x:editor.x, y:editor.y+180, width:615, height:410});
+    await click(292,11);
+    for (let tick = 0; tick < 10; tick++) await click(355,11);
+    await capture('stoneskin-active', 'Stoneskin · active protection',
+      {x:1216, y:23, width:224, height:320});
+
+    // Locate the gray Use once selector below the wrapped spell description.
+    const x = editor.x+84, y = editor.y+230;
+    const {data} = PNG.sync.read(await page.screenshot({clip:{x,y,width:1,height:220}}));
+    let run = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      run = Math.abs(data[i]-60) <= 2 && data[i] === data[i+1] && data[i] === data[i+2] ? run+1 : 0;
+      if (run < 12) continue;
+      const top = y + i/4 - run + 1;
+      const panel = {x:editor.x, y:top-78, width:615, height:250};
+      await click(x, top+9);
+      await capture('stoneskin-modes', 'Stoneskin · casting choices', panel);
+      // The older three-item menu closes on this click and keeps Use once.
+      await click(x, top+96);
+      await capture('stoneskin-opening', 'Stoneskin · active at the beginning of the fight', panel);
+      await click(292,11);
+      await capture('stoneskin-start', 'Stoneskin · protection at second zero',
+        {x:1216, y:23, width:224, height:320});
+      return;
+    }
+    throw Error('Could not locate the Stoneskin casting selector.');
+  }
+  async function openSimulator() {
+    await page.goto('https://sim-gui.com/');
+    await page.waitForFunction(() => document.querySelector('#loading')?.hidden &&
+      window.uiReleaseCharacter && JSON.parse(window.hackmasterCloud.snapshot(0)).characters.length === 2);
+  }
+  await openSimulator();
   await capture('simulator', 'Simulator');
+  // Isolate spell comparisons from other editor scenes and restore the default fighters.
+  try {
+    await captureStoneskin();
+  } catch (error) {
+    console.warn('::warning::Stoneskin capture: '+error.message);
+  }
+  await openSimulator();
   // On older releases the same panel shows the original side view for both captures.
   const arena = { x: 240, y: 23, width: 970, height: 972 };
   await click(330, 978);
@@ -341,27 +397,6 @@ export async function captureScenes(page, shot) {
   await capture('called-shot-maneuver', 'Called shot · Precision Combatant vs Deceptive Defender', editor);
   await primary(legacy?503:393, 'Derived');
   await capture('called-shot-derived', 'Derived · called-shot delay and armor threshold', editor);
-
-  // Give both builds the same unarmored caster. Older catalogs ignore Stoneskin.
-  await page.route('**/api/roster/own', async route => {
-    const document = await page.evaluate(() => window.uiReleaseCharacter);
-    Object.assign(document.player, {
-      name: 'Ward caster', armor_id: 'None', shield_id: 'None', talents: [], called_shot: false,
-      magic: {known_spells: ['stoneskin'], spell_parameters: {
-        stoneskin_hits: 1, stoneskin_dr: 2, stoneskin_duration: 1,
-      }},
-    });
-    await route.fulfill({json: {id: 'own', name: 'Ward caster', is_owner: 1, can_edit: 1, version: 1, document}});
-  });
-  await page.evaluate(() => window.hackmasterCloud.action(0, 'load', 'own'));
-  await page.waitForFunction(() => window.uiReleaseCharacter?.player.name === 'Ward caster');
-  await primary(legacy?445:338, 'Spells');
-  await capture('stoneskin', 'Stoneskin · empowerments',
-    {x:editor.x, y:editor.y+180, width:615, height:410});
-  await click(292,11);
-  for (let tick = 0; tick < 10; tick++) await click(355,11);
-  await capture('stoneskin-active', 'Stoneskin · active protection',
-    {x:1216, y:23, width:224, height:320});
 
   await page.goto('https://feature.sim-gui.com/');
   await page.locator('#request-submit:enabled').waitFor();

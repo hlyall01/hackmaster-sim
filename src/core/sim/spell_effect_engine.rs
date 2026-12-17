@@ -15,6 +15,67 @@ use rand::Rng;
 mod tests;
 
 impl SimState {
+    /// All combatants and their positions must be ready before anyone can
+    /// choose a target. No combat second or field update runs during setup.
+    pub(super) fn activate_starting_spells(&mut self) {
+        for caster in 0..self.combatants.len() {
+            let actor = &self.combatants[caster];
+            if actor.state.hp <= 0 || !actor.magic.loadout.has_starting_spells() {
+                continue;
+            }
+            for spell in spell_catalog() {
+                let actor = &self.combatants[caster];
+                let loadout = &actor.magic.loadout;
+                if loadout.ai_for(&spell.id) != SpellCastAi::ActiveAtFightStart
+                    || !loadout.knows_spell(&spell.id)
+                    || !spell.can_start_active()
+                {
+                    continue;
+                }
+                let mut request = match SpellRequest::from_catalog(spell, loadout) {
+                    Ok(request) => request,
+                    Err(error) => {
+                        self.combatants[caster].state.magic.event_fmt(
+                            SpellEventKind::ActivationSkipped,
+                            0,
+                            format_args!("{} could not start active. {error}", spell.name),
+                        );
+                        continue;
+                    }
+                };
+                if let SpellEffect::Configured(effect) = &mut request.effect
+                    && !spell.is_self_buff()
+                {
+                    // A carried explosion must reach an enemy from its carrier.
+                    // Aimed effects use their normal range at the opening positions.
+                    let range = if effect.needs_target() {
+                        let reach = actor
+                            .apply_f32(StatIdF32::WeaponReach, actor.sheet.offense.weapon.reach_ft);
+                        effect.targeting_range(reach.max(1.0))
+                    } else {
+                        effect.radius
+                    };
+                    let Some(target) = self.nearest_spell_enemy(caster, range) else {
+                        self.combatants[caster].state.magic.event_fmt(
+                            SpellEventKind::ActivationSkipped,
+                            0,
+                            format_args!(
+                                "{} skipped. No enemy started within {range} ft.",
+                                spell.name
+                            ),
+                        );
+                        continue;
+                    };
+                    if effect.needs_target() {
+                        effect.target = Some(target);
+                    }
+                }
+                self.combatants[caster].activate_starting_spell(request);
+                self.resolve_completed_spell_effects(caster);
+            }
+        }
+    }
+
     fn nearest_spell_enemy(&self, caster: usize, range: f32) -> Option<usize> {
         self.combatants
             .iter()
@@ -154,7 +215,7 @@ impl SimState {
                 continue;
             }
             let ai = actor.magic.loadout.ai_for(&spell.id);
-            if ai == SpellCastAi::Manual
+            if !ai.casts_during_combat()
                 || (matches!(ai, SpellCastAi::AtFightStart)
                     && actor.state.magic.started_spells.contains(&spell.id))
             {
