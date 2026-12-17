@@ -303,6 +303,59 @@ impl MagicState {
 }
 
 impl Combatant {
+    fn damage_ward(&self, raw: i32, dr: i32, bypass: bool) -> Option<(usize, super::DamageWard)> {
+        let effects = &self.state.active_effects;
+        if bypass || raw <= 0 || raw <= dr || !effects.capabilities().damage_ward {
+            return None;
+        }
+        effects.iter().enumerate().find_map(|(index, effect)| {
+            let ward = effect.damage_ward?;
+            (effect.remaining_seconds > 0 && ward.remaining_hits > 0 && ward.dr > dr)
+                .then_some((index, ward))
+        })
+    }
+
+    /// Critical severity uses DR before extra dice are known. Spend a hit only
+    /// when the complete blow resolves, including any damage from those dice.
+    pub(super) fn dr_for_critical(&self, raw: i32, dr: i32, bypass: bool) -> i32 {
+        self.damage_ward(raw, dr, bypass).map_or(dr, |(_, ward)| ward.dr)
+    }
+
+    /// Other DR determines whether a wound is possible. A stronger ward
+    /// replaces that DR for the blow, so 24 against DR 10 and DR 21 deals 3.
+    pub(super) fn dr_for_wound(&mut self, raw: i32, dr: i32, bypass: bool, now: u32) -> i32 {
+        let Some((index, mut ward)) = self.damage_ward(raw, dr, bypass) else {
+            return dr;
+        };
+        ward.remaining_hits -= 1;
+        let effects = &mut self.state.active_effects;
+        let magic = &mut self.state.magic;
+        if !magic.quiet {
+            let id = &effects[index].id;
+            let name = spell_catalog()
+                .iter()
+                .find(|s| s.id == *id)
+                .map_or(id.as_str(), |s| s.name.as_str());
+            let reduction = ward.dr;
+            magic.now = now;
+            let message = match ward.remaining_hits {
+                0 => format!("{name} applied DR {reduction} and dissipated."),
+                1 => format!("{name} applied DR {reduction}. 1 blow left."),
+                n => format!("{name} applied DR {reduction}. {n} blows left."),
+            };
+            magic.event(SpellEventKind::BuffDischarged, 0, message);
+        }
+        if ward.remaining_hits == 0 {
+            let spent = effects.remove(index);
+            if !effects.iter().any(|e| e.id == spent.id && e.remaining_seconds > 0) {
+                magic.owned_buffs.retain(|id| *id != spent.id);
+            }
+        } else {
+            effects[index].damage_ward = Some(ward);
+        }
+        ward.dr
+    }
+
     pub fn spell_fatigue_skill_penalty_percent(&self) -> u8 {
         if self.state.magic.fatigued() {
             self.magic.talents.fatigue_penalties().skill_penalty_percent

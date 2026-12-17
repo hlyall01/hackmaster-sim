@@ -134,6 +134,7 @@ pub enum EffectRule {
         movement_defense: Option<MovementDefenseRule>,
         average_incoming_damage: bool,
     },
+    DamageWard,
     Strength {
         score: StrengthRule,
         maximum_base: u8,
@@ -203,6 +204,7 @@ impl EffectRule {
                     && m.ranged_distance.is_finite()
                     && (0.0..=1_000_000.0).contains(&m.ranged_distance)
             }),
+            Self::DamageWard => true,
             Self::Strength {
                 score,
                 maximum_base,
@@ -307,6 +309,8 @@ impl EffectRule {
 pub struct EffectValues {
     pub range: f32,
     pub duration: u32,
+    pub hits: u32,
+    pub dr: u32,
     pub radius: f32,
     pub dice: u32,
     pub projectiles: u32,
@@ -322,6 +326,8 @@ pub struct EffectValues {
 pub enum EffectStat {
     Range,
     Duration,
+    Hits,
+    Dr,
     Radius,
     Dice,
     Projectiles,
@@ -374,6 +380,8 @@ impl EffectValues {
         match scaling.stat {
             EffectStat::Range => float(&mut self.range, amount),
             EffectStat::Duration => unsigned(&mut self.duration, amount),
+            EffectStat::Hits => unsigned(&mut self.hits, amount),
+            EffectStat::Dr => unsigned(&mut self.dr, amount),
             EffectStat::Radius => float(&mut self.radius, amount),
             EffectStat::Dice => unsigned(&mut self.dice, amount),
             EffectStat::Projectiles => unsigned(&mut self.projectiles, amount),
@@ -397,6 +405,8 @@ impl EffectValues {
             .iter()
             .any(|x| !x.is_finite() || !(0.0..=1_000_000.0).contains(x))
             || self.duration > i32::MAX as u32
+            || self.hits > 1000
+            || self.dr > 1_000_000
             || self.dice > 1000
             || self.projectiles > 1000
             || self.force > 1_000_000
@@ -431,6 +441,9 @@ impl EffectDefinition {
             match rule {
                 EffectRule::TimedBuff { .. } | EffectRule::Strength { .. } => {
                     target == EffectTarget::Caster && v.duration > 0
+                }
+                EffectRule::DamageWard => {
+                    target == EffectTarget::Caster && v.duration > 0 && v.hits > 0 && v.dr > 0
                 }
                 EffectRule::Damage { delivery, .. } => {
                     v.dice > 0

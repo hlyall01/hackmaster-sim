@@ -188,6 +188,85 @@
       }
     },
     {
+      "id": "stoneskin",
+      "name": "Stoneskin",
+      "level": 8,
+      "base_cost": 130,
+      "casting_seconds": 10,
+      "components": {
+        "somatic": true,
+        "verbal": true
+      },
+      "description": "For 1 hour, Stoneskin replaces your usual DR with DR 21 on the next blow that would wound you. Even a 1-point wound uses up a blow. Stronger protection takes precedence.",
+      "casting_description": "10-second cast \u00b7 Personal \u00b7 No save",
+      "casting_help": {
+        "use_once": "Cast Stoneskin at the first available opening.",
+        "manual": "Cast Stoneskin using its combat button.",
+        "as_often_as_possible": "Cast when eligible and an enemy is predicted to be within weapon reach at completion. Recast only after Stoneskin expires or absorbs its last blow."
+      },
+      "empowerments": [
+        {
+          "type": "number",
+          "field": "stoneskin_hits",
+          "label": "Additional blows",
+          "min": 0,
+          "max": 100,
+          "suffix": "",
+          "cost_per_rank": 150,
+          "changes": [
+            {
+              "stat": "hits",
+              "per_rank": 1
+            }
+          ]
+        },
+        {
+          "type": "number",
+          "field": "stoneskin_dr",
+          "label": "Extra DR",
+          "min": 0,
+          "max": 100,
+          "suffix": "",
+          "cost_per_rank": 25,
+          "changes": [
+            {
+              "stat": "dr",
+              "per_rank": 1
+            }
+          ]
+        },
+        {
+          "type": "number",
+          "field": "stoneskin_duration",
+          "label": "Extra duration",
+          "min": 0,
+          "max": 100,
+          "suffix": " h",
+          "cost_per_rank": 5,
+          "changes": [
+            {
+              "stat": "duration",
+              "per_rank": 3600
+            }
+          ]
+        }
+      ],
+      "summary": "DR {dr} \u00b7 {hits} blow(s) \u00b7 {duration_hours} h",
+      "mechanics": {
+        "target": "caster",
+        "ai_range": "weapon_reach",
+        "casting_ability": "constitution",
+        "values": {
+          "duration": 3600,
+          "hits": 1,
+          "dr": 21
+        },
+        "effect": {
+          "type": "damage_ward"
+        }
+      }
+    },
+    {
       "id": "feat_of_strength",
       "name": "Feat of Strength",
       "level": 1,

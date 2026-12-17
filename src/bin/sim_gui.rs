@@ -1267,7 +1267,13 @@ impl SimGuiApp {
                             }
                             for spell in hackmaster_sim::core::magic::spell_catalog() {
                                 if let Some(effect) = combatant.state.active_effects.iter().find(|effect| effect.id == spell.id && effect.remaining_seconds > 0) {
-                                    ui.small(format!("{} active: {}s", spell.name, effect.remaining_seconds));
+                                    if let Some(ward) = effect.damage_ward {
+                                        let unit = if ward.remaining_hits == 1 { "blow" } else { "blows" };
+                                        ui.small(format!("{} · DR {} · {} {unit} left · {}s",
+                                            spell.name, ward.dr, ward.remaining_hits, effect.remaining_seconds));
+                                    } else {
+                                        ui.small(format!("{} active: {}s", spell.name, effect.remaining_seconds));
+                                    }
                                 }
                             }
                             for line in game_logic::echo_status_lines(state, self.sim.elapsed_seconds) {

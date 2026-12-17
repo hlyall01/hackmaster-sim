@@ -708,6 +708,20 @@ fn echo_bypasses_armor_but_applies_natural_dr_without_retriggering() {
 }
 
 #[test]
+fn stoneskin_replaces_natural_dr_on_echoes() {
+    let mut actors = vec![caster(), target()];
+    actors[1].sheet.defense.natural_dr = 2;
+    actors[1].state.add_effect(TemporaryEffect::new("stoneskin", 3600));
+    arm(&mut actors[0]);
+    strike(&mut actors, 4, true, 50);
+    let echo = take_due_echoes(&mut actors, 14).remove(0).1;
+    let (hit, _) = super::combat::resolve_echo(&mut actors, 0, &echo, 5.0, 14, &mut rng()).unwrap();
+    assert_eq!(hit.damage, 4);
+    assert_eq!(hit.damage_breakdown.unwrap().effective_armor_dr, 21);
+    assert!(!actors[1].state.has_active_effect("stoneskin"));
+}
+
+#[test]
 fn full_damage_amplification_preserves_the_recorded_wound() {
     let mut actors = vec![caster(), target()];
     actors[0].magic.loadout.echo_strike.full_damage = true;
@@ -965,8 +979,37 @@ fn streamline_uses_five_second_cast_and_empowers_duration_and_radius() {
 }
 
 #[test]
+fn stoneskin_spends_ep_at_completion_and_expires_with_unused_blows() {
+    let mut actor = caster();
+    actor.magic.loadout.learn_spell("stoneskin");
+    actor.magic.loadout.use_essence_costs = true;
+    actor.magic.loadout.spell_parameters = [
+        ("stoneskin_hits".into(), 1),
+        ("stoneskin_dr".into(), 2),
+        ("stoneskin_duration".into(), 1),
+    ]
+    .into();
+    actor.cast_known_spell("stoneskin", 0).unwrap();
+    actor.advance_magic(8, &mut rng());
+    assert!(!actor.state.has_active_effect("stoneskin"));
+    assert_eq!(actor.state.magic.essences[0].current, 1000);
+    actor.advance_magic(9, &mut rng());
+    assert_eq!(actor.state.magic.essences[0].current, 1000 - (130 + 150 + 50 + 5));
+    let buff = &actor.state.active_effects[0];
+    assert_eq!(buff.remaining_seconds, 7200);
+    let ward = buff.damage_ward.unwrap();
+    assert_eq!((ward.remaining_hits, ward.dr), (2, 23));
+    for _ in 0..7199 {
+        actor.state.tick_effects();
+    }
+    assert!(actor.state.has_active_effect("stoneskin"));
+    actor.state.tick_effects();
+    assert!(!actor.state.has_active_effect("stoneskin"));
+}
+
+#[test]
 fn new_buff_spells_check_verbal_components_at_completion() {
-    for (id, completes) in [("spell_chronoblur", 1), ("spell_streamline", 4)] {
+    for (id, completes) in [("spell_chronoblur", 1), ("spell_streamline", 4), ("stoneskin", 9)] {
         let mut actor = free_caster(&[id]);
         actor.cast_known_spell(id, 0).unwrap();
         actor.magic.loadout.silenced = true;

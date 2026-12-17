@@ -15,8 +15,9 @@ rules and `docs/spellcasting.md` for supported arena behavior and limitations.
    `min: 0`, `max`, suffix, `cost_per_rank`, and nonempty `changes` array.
    Missing ranks mean zero. A rank applies all its changes and adds its cost;
    the default arena ignores EP but the explicit essence API uses those costs.
-4. Set the summary template. Supported tokens are `{duration}`, `{range}`,
-   `{radius}`, `{dice}`, `{projectiles}`, `{force}`, `{width}`, and `{speed}`.
+4. Set the summary template. Supported tokens are `{duration}`, `{duration_hours}`,
+   `{hits}`, `{dr}`, `{range}`, `{radius}`, `{dice}`, `{projectiles}`, `{force}`,
+   `{width}`, and `{speed}`.
    Summaries use the same resolved values as combat.
 5. Run `cargo test --lib --bin sim_gui`, `cargo check --all-targets`, and
    `cargo build --release --bin sim_gui --target x86_64-pc-windows-gnu`.
@@ -27,7 +28,7 @@ only when the existing operations cannot express a new mechanic.
 
 ## Parameters and targeting
 
-`values` contains `range`, `duration`, `radius`, `dice`, `projectiles`, `bonus`,
+`values` contains `range`, `duration`, `hits`, `dr`, `radius`, `dice`, `projectiles`, `bonus`,
 `force`, `width`, `speed`, and `strength`. Unused values default to zero. Distances
 are feet, duration is seconds, and speed is feet per second. Strength increments
 are fractional score units (100 units per base point). Each rule validates the
@@ -68,6 +69,7 @@ starting second, so prediction advances `casting_seconds - 1` ticks (minimum zer
 | `effect.type` | Data controls |
 |---|---|
 | `timed_buff` | Movement defense bonus/distance, incoming damage averaging radius |
+| `damage_ward` | Caster only. Positive `duration`, `hits` and `dr`. When a blow would cause a wound and the ward is stronger, spend one hit and replace the usual DR with the ward's DR. |
 | `strength` | Fixed score or rolled increment, table cap, precedence, consume on attack |
 | `damage` | Volley, chain, moving line or radius delivery; dice, armor, phantom damage, knockback, optional attack roll and save |
 | `displace` | Caster/enemy subject, force/weight or knockback distance, direction, stopping distance, recovery and save |

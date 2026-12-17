@@ -46,6 +46,92 @@ fn attack(actors: &mut [Combatant], slot: WeaponSlot, seed: u64) -> AttackOutcom
 }
 
 #[test]
+fn stoneskin_only_spends_a_blow_on_damage_that_passes_armor() {
+    for (raw, armor, expected, still_active) in [
+        (11, 11, 0, true),
+        (11, 10, 0, false),
+        (24, 10, 3, false),
+        (24, 22, 2, true),
+    ] {
+        let mut actors = fighters();
+        let weapon = Arc::make_mut(&mut actors[0].sheet.offense.weapon);
+        weapon.damage_expr = "1d1".into();
+        weapon.damage_expr_cache = DamageExprCache::new("1d1");
+        actors[0].sheet.offense.strength_damage = raw - 1;
+        actors[1].sheet.defense.armor_dr = armor;
+        actors[1].state.add_effect(TemporaryEffect::new("stoneskin", 3600));
+
+        let hit = attack(&mut actors, WeaponSlot::Primary, 7);
+        assert_eq!(hit.impact.direct, Some((raw, expected)));
+        assert_eq!(hit.impact.armor_prevented, (raw - expected) as u32);
+        assert_eq!(hit.damage, expected);
+        assert_eq!(hit.defender_hp_after, 10_000 - expected);
+        assert_eq!(actors[1].state.has_active_effect("stoneskin"), still_active);
+        let next = attack(&mut actors, WeaponSlot::Primary, 7);
+        assert_eq!(next.damage, raw - armor);
+    }
+}
+
+#[test]
+fn stoneskin_only_protects_against_shield_overflow_after_armor() {
+    let mut actors = fighters();
+    let weapon = Arc::make_mut(&mut actors[0].sheet.offense.weapon);
+    weapon.shield_damage_expr = Some("1d1".into());
+    weapon.shield_damage_expr_cache = Some(DamageExprCache::new("1d1"));
+    actors[1].state.shield_intact = true;
+    actors[1].sheet.defense.shield_dr = 6;
+    actors[1].state.add_effect(TemporaryEffect::new("stoneskin", 3600));
+
+    // Replay the same rolls with a one-point miss to hit the shield.
+    let roll = attack(&mut actors.clone(), WeaponSlot::Primary, 7).roll;
+    actors[0].sheet.offense.attack_bonus += roll.defense_total - roll.attack_total - 1;
+    for armor in [5, 4] {
+        actors[1].sheet.defense.armor_dr = armor;
+        let block = attack(&mut actors, WeaponSlot::Primary, 7);
+        assert!(block.shield_block);
+        assert_eq!(block.shield_damage, 11);
+        assert_eq!(block.damage, 0);
+        assert_eq!(actors[1].state.has_active_effect("stoneskin"), armor == 5);
+    }
+}
+
+#[test]
+fn stoneskin_reduces_critical_counter_severity_and_spends_only_one_blow() {
+    let mut actors = fighters();
+    let weapon = Arc::make_mut(&mut actors[0].sheet.offense.weapon);
+    weapon.damage_expr = "1d1".into();
+    weapon.damage_expr_cache = DamageExprCache::new("1d1");
+    actors[1].sheet.defense.armor_dr = 10;
+    let mut buff = TemporaryEffect::new("stoneskin", 3600);
+    buff.damage_ward.as_mut().unwrap().remaining_hits = 2;
+    actors[1].state.add_effect(buff);
+
+    let counter = |actors: &mut [Combatant]| {
+        resolve_counter_attack(
+            actors, 0, 1, 10.0, WeaponSlot::Primary, true, false, true, true, false, 1,
+            &mut StdRng::seed_from_u64(7),
+        )
+    };
+    // With an attack margin of 15 and base damage 11, DR 21 gives severity 5.
+    let roll = counter(&mut actors.clone()).roll;
+    actors[0].sheet.offense.attack_bonus += 15 + roll.defense_total - roll.attack_total;
+    let hit = counter(&mut actors);
+    assert_eq!(hit.critical.unwrap().severity, 5);
+    assert_eq!(hit.damage, 0);
+    assert_eq!(actors[1].state.active_effects[0].damage_ward.unwrap().remaining_hits, 1);
+}
+
+#[test]
+fn attacks_ignoring_all_dr_bypass_stoneskin_without_spending_it() {
+    let mut actors = fighters();
+    Arc::make_mut(&mut actors[0].sheet.offense.weapon).ignore_all_dr = true;
+    actors[1].state.add_effect(TemporaryEffect::new("stoneskin", 3600));
+    let hit = attack(&mut actors, WeaponSlot::Primary, 7);
+    assert_eq!(hit.damage, hit.damage_breakdown.unwrap().raw_damage);
+    assert!(actors[1].state.has_active_effect("stoneskin"));
+}
+
+#[test]
 fn damage_source_remembers_weapon_before_switch_and_distinguishes_hands() {
     let mut actors = fighters();
     actors[0].sheet.offense.offhand = Some(OffhandProfile {

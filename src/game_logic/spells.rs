@@ -48,6 +48,12 @@ pub fn spell_editor_summary(
     let mut summary = spell.summary.clone();
     if let SpellEffect::Configured(e) = &request.effect {
         for (key, value) in [
+            (
+                "duration_hours",
+                (f64::from(e.duration) / 3600.0).to_string(),
+            ),
+            ("hits", e.hits.to_string()),
+            ("dr", e.dr.to_string()),
             ("dice", e.dice.to_string()),
             ("projectiles", e.projectiles.to_string()),
             ("force", e.force.to_string()),
@@ -115,6 +121,36 @@ pub fn echo_status_lines(state: &crate::sim::MagicState, now: u32) -> Vec<String
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stoneskin_summary_and_cost_follow_all_three_amplifications() {
+        let spell = crate::core::magic::spell_catalog()
+            .iter()
+            .find(|spell| spell.id == "stoneskin")
+            .unwrap();
+        assert_eq!(
+            (spell.level, spell.base_cost, spell.casting_seconds),
+            (8, 130, 10)
+        );
+        assert!(spell.components.somatic && spell.components.verbal);
+        let mut loadout = MagicLoadout::default();
+        assert_eq!(
+            spell_editor_summary(spell, &loadout).unwrap(),
+            "DR 21 · 1 blow(s) · 1 h"
+        );
+        loadout.spell_parameters = [
+            ("stoneskin_hits".into(), 1),
+            ("stoneskin_dr".into(), 2),
+            ("stoneskin_duration".into(), 3),
+        ]
+        .into();
+        let request = SpellRequest::from_catalog(spell, &loadout).unwrap();
+        assert_eq!(request.total_cost, 130 + 150 + 2 * 25 + 3 * 5);
+        assert_eq!(
+            spell_editor_summary(spell, &loadout).unwrap(),
+            "DR 23 · 2 blow(s) · 4 h"
+        );
+    }
 
     #[test]
     fn editor_summaries_follow_empowered_runtime_values_and_json_templates() {

@@ -784,6 +784,52 @@ fn spell_wounds_bypass_worn_armor_but_keep_natural_dr_and_its_modifiers() {
 }
 
 #[test]
+fn stoneskin_spends_one_blow_per_real_wound_after_natural_dr() {
+    let mut sim = arena("stoneskin", 100.0, SpellCastAi::AtFightStart);
+    sim.combatants[0].sheet.defense.natural_dr = 2;
+    sim.combatants[0].magic.loadout.spell_parameters = [
+        ("stoneskin_hits".into(), 1),
+        ("stoneskin_dr".into(), 3),
+    ]
+    .into();
+    sim.advance_spellcasting();
+    sim.elapsed_seconds = 9;
+    sim.advance_spellcasting();
+    assert!(sim.combatants[0].state.has_active_effect("stoneskin"));
+    assert!(!sim.combatants[1].state.has_active_effect("stoneskin"));
+
+    let missile = effect(&sim, "missile");
+    sim.deal_spell_wound(1, 0, &effect(&sim, "sweeping_agony"), 10);
+    sim.deal_spell_wound(1, 0, &missile, 2);
+    sim.deal_spell_wound(1, 0, &missile, 3);
+    let caster = &sim.combatants[0].state;
+    assert_eq!(caster.hp, 1000);
+    assert_eq!(caster.active_effects[0].damage_ward.unwrap().remaining_hits, 1);
+
+    sim.deal_spell_wound(1, 0, &missile, 30);
+    assert_eq!(sim.combatants[0].state.hp, 994);
+    assert_eq!(sim.attack_metrics.last().unwrap().armor_prevented, 24);
+    assert!(!sim.combatants[0].state.has_active_effect("stoneskin"));
+    assert!(sim.combatants[0].state.magic.owned_buffs.is_empty());
+    sim.deal_spell_wound(1, 0, &missile, 3);
+    assert_eq!(sim.combatants[0].state.hp, 993);
+}
+
+#[test]
+fn stoneskin_dissipates_partway_through_a_missile_volley() {
+    let mut sim = arena("missile", 10.0, SpellCastAi::Manual);
+    sim.resolve_configured_effect(1, effect(&sim, "stoneskin"));
+    sim.combatants[1].state.streamline_averages_incoming_damage = true;
+    let mut volley = effect(&sim, "missile");
+    volley.projectiles = 3;
+    let damage = SimState::damage_average(&volley, volley.dice, 0);
+    sim.resolve_configured_effect(0, volley);
+    assert_eq!(sim.combatants[1].state.hp, 1000 - 2 * damage);
+    assert_eq!(sim.attack_metrics[0].hp_damage, 0);
+    assert!(!sim.combatants[1].state.has_active_effect("stoneskin"));
+}
+
+#[test]
 fn armor_sensitive_spell_uses_combined_dr_without_double_counting_natural_dr() {
     let mut sim = arena("pugilism", 10.0, SpellCastAi::Manual);
     sim.combatants[1].sheet.defense.armor_dr = 7; // 5 armor + 2 natural.

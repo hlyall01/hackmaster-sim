@@ -36,7 +36,7 @@ pub use engine::{
 };
 pub use modifiers::{
     CHRONOBLUR_DURATION_SECONDS, CHRONOBLUR_EFFECT_ID, CHRONOBLUR_MELEE_DEFENSE_BONUS,
-    CHRONOBLUR_RANGED_DISTANCE_FEET, ActiveEffects, ModifierOpF32, ModifierOpI32, ModifierStack,
+    CHRONOBLUR_RANGED_DISTANCE_FEET, ActiveEffects, DamageWard, ModifierOpF32, ModifierOpI32, ModifierStack,
     STREAMLINE_DURATION_SECONDS, STREAMLINE_EFFECT_ID, STREAMLINE_RADIUS_FEET, StatIdF32,
     StatIdI32, TemporaryEffect, modifiers_for_magic_item,
 };

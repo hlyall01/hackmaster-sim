@@ -342,6 +342,27 @@ export async function captureScenes(page, shot) {
   await primary(legacy?503:393, 'Derived');
   await capture('called-shot-derived', 'Derived · called-shot delay and armor threshold', editor);
 
+  // Give both builds the same unarmored caster. Older catalogs ignore Stoneskin.
+  await page.route('**/api/roster/own', async route => {
+    const document = await page.evaluate(() => window.uiReleaseCharacter);
+    Object.assign(document.player, {
+      name: 'Ward caster', armor_id: 'None', shield_id: 'None', talents: [], called_shot: false,
+      magic: {known_spells: ['stoneskin'], spell_parameters: {
+        stoneskin_hits: 1, stoneskin_dr: 2, stoneskin_duration: 1,
+      }},
+    });
+    await route.fulfill({json: {id: 'own', name: 'Ward caster', is_owner: 1, can_edit: 1, version: 1, document}});
+  });
+  await page.evaluate(() => window.hackmasterCloud.action(0, 'load', 'own'));
+  await page.waitForFunction(() => window.uiReleaseCharacter?.player.name === 'Ward caster');
+  await primary(legacy?445:338, 'Spells');
+  await capture('stoneskin', 'Stoneskin · empowerments',
+    {x:editor.x, y:editor.y+180, width:615, height:410});
+  await click(292,11);
+  for (let tick = 0; tick < 10; tick++) await click(355,11);
+  await capture('stoneskin-active', 'Stoneskin · active protection',
+    {x:1216, y:23, width:224, height:320});
+
   await page.goto('https://feature.sim-gui.com/');
   await page.locator('#request-submit:enabled').waitFor();
   await capture('requests', 'Feature requests');

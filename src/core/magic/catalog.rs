@@ -270,6 +270,9 @@ pub fn parse_spell_catalog(json: &str) -> Result<Vec<SpellCatalogEntry>, String>
             SpellKind::EchoStrike => &["{duration}", "{echoes}", "{damage}"][..],
             _ => &[
                 "{duration}",
+                "{duration_hours}",
+                "{hits}",
+                "{dr}",
                 "{range}",
                 "{radius}",
                 "{dice}",
@@ -409,6 +412,32 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn damage_wards_require_a_caster_and_bounded_positive_values() {
+        let mut ward = spell_catalog()
+            .iter()
+            .find(|spell| spell.id == "stoneskin")
+            .unwrap()
+            .mechanics
+            .clone()
+            .unwrap();
+        for (duration, hits, dr) in [
+            (0, 1, 21),
+            (3600, 0, 21),
+            (3600, 1, 0),
+            (3600, 1001, 21),
+            (3600, 1, 1_000_001),
+        ] {
+            let mut values = ward.values.clone();
+            values.duration = duration;
+            values.hits = hits;
+            values.dr = dr;
+            assert!(ward.validate_values(&values).is_err(), "{values:?}");
+        }
+        ward.target = crate::core::magic::EffectTarget::Enemy;
+        assert!(ward.validate().is_err());
     }
 
     #[test]

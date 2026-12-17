@@ -215,7 +215,8 @@ pub(crate) fn resolve_echo(
         echo.damage
     };
     let natural_dr = defender.spell_damage_reduction(false);
-    let damage = (raw_damage - natural_dr).max(0);
+    let effective_dr = combatants[target].dr_for_wound(raw_damage, natural_dr, false, now);
+    let damage = (raw_damage - effective_dr).max(0);
     combatants[target].state.aggressive_defense_pending = false;
     if hit {
         if !combatants[target].sheet.vitals.infinite_hp {
@@ -254,7 +255,7 @@ pub(crate) fn resolve_echo(
                 raw_damage,
                 armor_dr: natural_dr,
                 armor_penetration: 0,
-                effective_armor_dr: natural_dr,
+                effective_armor_dr: effective_dr,
                 final_damage: damage,
             }),
             shield_damage_breakdown: None,
@@ -2279,7 +2280,7 @@ fn resolve_counter_attack_with_rules<const STYLES: bool>(
         }
         let raw_base = raw;
         let defender_hp_before = combatants[defender_idx].state.hp;
-        let mut effective_dr = if weapon_ignores_all_dr {
+        let effective_dr = if weapon_ignores_all_dr {
             0
         } else if ignore_armor {
             natural_dr.max(0)
@@ -2297,7 +2298,8 @@ fn resolve_counter_attack_with_rules<const STYLES: bool>(
             let critical_defenses = effective_rules(defender, CRITICAL_DEFENSE_RULES);
             let defender_halves_crit_extra_damage = critical_defenses.has(StatIdI32::FlagIncomingCritExtraDamageHalved);
             let defender_ignore_ancillary_crit_effects = critical_defenses.has(StatIdI32::FlagIgnoreAncillaryCritEffects);
-            let severity = (attack_roll - defense_roll + raw_base - effective_dr + crit_severity
+            let crit_dr = defender.dr_for_critical(raw_base, effective_dr, weapon_ignores_all_dr);
+            let severity = (attack_roll - defense_roll + raw_base - crit_dr + crit_severity
                 - defender_crit_severity_reduction)
                 .max(1);
             let mut effect = apply_ancillary_critical_immunity(
@@ -2356,15 +2358,6 @@ fn resolve_counter_attack_with_rules<const STYLES: bool>(
                     0
                 };
                 raw += extra_damage;
-                effective_dr = if weapon_ignores_all_dr {
-                    0
-                } else if ignore_armor {
-                    natural_dr.max(0)
-                } else if armor_dr >= 5 || armor_is_heavy {
-                    (armor_dr - armor_penetration).max(0)
-                } else {
-                    armor_dr.max(0)
-                };
                 if effect.auto_trauma {
                     let forced = TRAUMA_DICE.roll(rng, false) * 60;
                     let applied = apply_trauma_duration(combatants, defender_idx, forced);
@@ -2390,6 +2383,9 @@ fn resolve_counter_attack_with_rules<const STYLES: bool>(
             }
         }
 
+        let effective_dr = combatants[defender_idx].dr_for_wound(
+            raw, effective_dr, weapon_ignores_all_dr, now as u32,
+        );
         if critical
             .as_ref()
             .map(|crit| crit.instant_kill)
@@ -2499,6 +2495,9 @@ fn resolve_counter_attack_with_rules<const STYLES: bool>(
             } else {
                 armor_dr.max(0)
             };
+            let effective_dr = combatants[defender_idx].dr_for_wound(
+                shield_after_dr, effective_dr, weapon_ignores_all_dr, now as u32,
+            );
             let hp_damage = (shield_after_dr - effective_dr).max(0);
             if hp_damage > 0 {
                 if !defender_infinite_hp {
@@ -3112,7 +3111,8 @@ fn resolve_attack_with_rules<const STYLES: bool>(
                     defense_roll
                 };
                 let severity_damage = if halve_aggressive_damage { raw_base / 2 } else { raw_base };
-                let severity = (attack_roll - severity_defense_roll + severity_damage - effective_dr + {
+                let crit_dr = defender.dr_for_critical(severity_damage, effective_dr, weapon.ignore_all_dr);
+                let severity = (attack_roll - severity_defense_roll + severity_damage - crit_dr + {
                     let attacker = &combatants[attacker_idx];
                     attacker.apply_i32(StatIdI32::CritSeverityBonus, weapon.crit_severity_bonus)
                 } - defender_crit_severity_reduction)
@@ -3158,6 +3158,9 @@ fn resolve_attack_with_rules<const STYLES: bool>(
             if halve_aggressive_damage {
                 raw /= 2;
             }
+            let effective_dr = combatants[defender_idx].dr_for_wound(
+                raw, effective_dr, weapon.ignore_all_dr, now as u32,
+            );
             damage = (raw - effective_dr).max(0);
             if damage > 0 {
                 damage += weapon.internal_hemorrhage_damage.max(0);
@@ -3295,6 +3298,9 @@ fn resolve_attack_with_rules<const STYLES: bool>(
             } else {
                 armor_dr
             };
+            let effective_dr = combatants[defender_idx].dr_for_wound(
+                shield_after_dr, effective_dr, weapon.ignore_all_dr, now as u32,
+            );
             let hp_damage = (shield_after_dr - effective_dr).max(0);
             if hp_damage > 0 {
                 if !defender_infinite_hp {

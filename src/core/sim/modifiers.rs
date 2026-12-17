@@ -254,6 +254,7 @@ pub(super) struct EffectCapabilities {
     pub integers: u64,
     pub warrior_woad: bool,
     pub average_damage: bool,
+    pub damage_ward: bool,
 }
 
 impl EffectCapabilities {
@@ -265,6 +266,7 @@ impl EffectCapabilities {
         }
         self.warrior_woad |= effect.id == super::arborite::WOAD_EFFECT_ID;
         self.average_damage |= effect.average_damage_radius.is_some();
+        self.damage_ward |= effect.damage_ward.is_some();
     }
 }
 
@@ -340,7 +342,13 @@ impl std::ops::DerefMut for ActiveEffects {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Copy, Debug)]
+pub struct DamageWard {
+    pub dr: i32,
+    pub remaining_hits: u32,
+}
+
+#[derive(Clone, Debug, Default)]
 pub struct TemporaryEffect {
     pub id: String,
     pub remaining_seconds: i32,
@@ -350,6 +358,7 @@ pub struct TemporaryEffect {
     pub strength_increase: u8,
     pub movement_defense: Option<crate::core::magic::MovementDefenseRule>,
     pub average_damage_radius: Option<f32>,
+    pub damage_ward: Option<DamageWard>,
     pub modifiers: ModifierStack,
 }
 
@@ -376,21 +385,38 @@ pub fn modifiers_for_magic_item(tag: &str) -> ModifierStack {
 impl TemporaryEffect {
     pub fn new(id: impl Into<String>, duration_seconds: i32) -> Self {
         let id = id.into();
-        let rule = crate::core::magic::spell_catalog().iter().find(|s| s.id == id).and_then(|s| s.mechanics.as_ref());
-        let (movement_defense, average_damage_radius) = match rule {
-            Some(crate::core::magic::EffectDefinition { values, effect: crate::core::magic::EffectRule::TimedBuff { movement_defense, average_incoming_damage }, .. }) => (movement_defense.clone(), average_incoming_damage.then_some(values.radius)),
-            _ => (None, None),
-        };
-        Self {
-            id,
-            remaining_seconds: duration_seconds.max(0),
-            consume_on_attack: false,
-            strength_override: None,
-            strength_score_override: None,
-            strength_increase: 0,
-            movement_defense,
-            average_damage_radius,
-            modifiers: ModifierStack::default(),
+        let mut buff = crate::core::magic::spell_catalog()
+            .iter()
+            .find(|s| s.id == id)
+            .and_then(|s| s.mechanics.as_ref())
+            .and_then(|m| Self::from_spell(&id, &m.effect, &m.values))
+            .unwrap_or_else(|| Self { id, ..Self::default() });
+        buff.remaining_seconds = duration_seconds.max(0);
+        buff
+    }
+
+    pub(super) fn from_spell(
+        id: &str,
+        rule: &crate::core::magic::EffectRule,
+        values: &crate::core::magic::EffectValues,
+    ) -> Option<Self> {
+        use crate::core::magic::EffectRule;
+        let mut buff = Self::default();
+        match rule {
+            EffectRule::TimedBuff { movement_defense, average_incoming_damage } => {
+                buff.movement_defense = movement_defense.clone();
+                buff.average_damage_radius = average_incoming_damage.then_some(values.radius);
+            }
+            EffectRule::DamageWard => {
+                buff.damage_ward = Some(DamageWard {
+                    dr: values.dr as i32,
+                    remaining_hits: values.hits,
+                });
+            }
+            _ => return None,
         }
+        buff.id = id.to_owned();
+        buff.remaining_seconds = values.duration as i32;
+        Some(buff)
     }
 }

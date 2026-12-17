@@ -1151,7 +1151,9 @@ impl SimState {
                     critical: false,
                     trauma_applied: attack.trauma_applied,
                     defender_hp_after: attack.defender_hp_after,
-                    armor_prevented: 0,
+                    armor_prevented: attack.damage_breakdown.as_ref().map_or(0, |b| {
+                        b.raw_damage.min(b.effective_armor_dr).max(0) as u32
+                    }),
                     shield_prevented: 0,
                 });
                 if self.log_events {

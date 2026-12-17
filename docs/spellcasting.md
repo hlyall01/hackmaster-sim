@@ -21,6 +21,19 @@ time, components, equipment failure, and fatigue still apply. Volatility is disa
   plus 10 feet per radius empowerment. Damage dice against targets in the field
   use their mathematical average, rounded down, before modifiers and mitigation.
   The field covers both sides. Both combat hosts use the empowered radius.
+- **Stoneskin** is a level 8 personal spell with verbal and somatic components,
+  a 10-second cast and no save. For one hour, Stoneskin replaces the caster's
+  usual DR with DR 21 on the next blow that would cause a wound. A 24-point
+  blow against DR 10 leaves a 3-point wound. Even a potential 1-point wound
+  spends a blow. Equal or higher DR leaves Stoneskin intact. The base cost is 130 EP.
+  Each extra blow costs 150 EP, each extra point of DR costs 25 EP and each
+  extra hour costs 5 EP.
+
+Stoneskin checks each wound separately, including shield overflow, counterattacks,
+missiles and echoes. A critical hit and its extra dice count as one blow.
+Misses, fully blocked blows and phantom pain leave Stoneskin intact. Eyesmite
+and Quiet River bypass all DR, including Stoneskin, without spending a blow.
+The combat panel shows the remaining blows, DR and time.
 
 Old Chronoblur and Streamline talent selections are recognized and moved into
 known spells. They now require casting; they are not free active buffs at the
@@ -171,7 +184,7 @@ that can affect a living target, subject to existing host timeouts.
 `data/sim/spells.json` owns spell identity, casting metadata, targeting, effect
 rules, base parameters, empowerment costs/scaling, editor fields and text.
 It is bundled at build time and parsed once; rebuild after editing it.
-All twelve Exertion spells and the Chronoblur/Streamline buffs use the same
+All twelve Exertion spells, Chronoblur, Streamline and Stoneskin use the same
 reusable effect interpreter. Adding a spell made from existing effects needs
 only a catalog entry, without a new Rust enum variant or spell-ID branch.
 See [Authoring spell data](spell-data.md) for the schema and extension workflow.

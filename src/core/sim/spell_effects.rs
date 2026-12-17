@@ -45,17 +45,7 @@ impl ConfiguredEffect {
         ))
     }
     pub fn timed_buff(&self) -> Option<super::TemporaryEffect> {
-        let EffectRule::TimedBuff {
-            movement_defense,
-            average_incoming_damage,
-        } = &self.definition.effect
-        else {
-            return None;
-        };
-        let mut buff = super::TemporaryEffect::new(&self.id, self.duration as i32);
-        buff.movement_defense = movement_defense.clone();
-        buff.average_damage_radius = average_incoming_damage.then_some(self.radius);
-        Some(buff)
+        super::TemporaryEffect::from_spell(&self.id, &self.definition.effect, &self.values)
     }
     pub fn needs_target(&self) -> bool {
         self.definition.target == EffectTarget::Enemy

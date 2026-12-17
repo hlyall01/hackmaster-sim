@@ -390,6 +390,8 @@ impl SimState {
         let damage_rule = spell.damage_rule();
         let phantom = damage_rule.phantom;
         let dr = self.combatants[target].spell_damage_reduction(damage_rule.armor_reduction);
+        // Phantom pain never threatens an actual wound.
+        let dr = self.combatants[target].dr_for_wound(raw, dr, phantom, self.elapsed_seconds);
         let wound = (raw - dr).max(0);
         let damage = if phantom { 0 } else { wound };
         if !self.combatants[target].sheet.vitals.infinite_hp {
