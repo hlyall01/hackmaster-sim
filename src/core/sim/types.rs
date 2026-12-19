@@ -578,6 +578,8 @@ pub struct AttackRollBreakdown {
     pub fumble_rolls: Option<[u16; 2]>,
     pub attack_die: i32,
     pub defense_die: i32,
+    /// Twin Vigil keeps the higher die in defense_die. Both share one set of modifiers.
+    pub other_defense_die: Option<i32>,
     pub attack_bonus: i32,
     pub range_mod: i32,
     pub defense_base: i32,
@@ -585,6 +587,16 @@ pub struct AttackRollBreakdown {
     pub shield_defense_bonus: i32,
     pub attack_total: i32,
     pub defense_total: i32,
+}
+
+impl AttackRollBreakdown {
+    pub fn other_defense_total(&self) -> Option<i32> {
+        self.other_defense_die.map(|die| self.defense_total - self.defense_die + die)
+    }
+
+    pub(super) fn both_defenses_win(&self) -> bool {
+        self.other_defense_total().is_some_and(|lower| lower > self.attack_total)
+    }
 }
 
 #[derive(Clone, Debug)]

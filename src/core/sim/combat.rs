@@ -114,7 +114,7 @@ pub(crate) fn resolve_echo(
     let attacker = &combatants[caster];
     let defender = &combatants[target];
     let echo_rules = StatIdI32::FlagRegenstatStyle.bit() | StatIdI32::FlagFallingSunStyle.bit()
-        | StatIdI32::FlagPilgrimsPathStyle.bit();
+        | StatIdI32::FlagPilgrimsPathStyle.bit() | StatIdI32::FlagTwinVigilStyle.bit();
     let attacker_rules = effective_rules(attacker, echo_rules);
     let defender_rules = effective_rules(defender, echo_rules);
     // Only the current attack bonus transfers to an echo; it never rolls weapon damage.
@@ -180,12 +180,16 @@ pub(crate) fn resolve_echo(
         )
     };
     let defense_base = defense_base + echo.ordinal as i32 * crate::core::magic::SpellKind::EchoStrike.catalog_entry().echo_rules.as_ref().expect("validated echo rules").defense_per_echo;
-    let (defense_die, _) = equipment_roll(sides, defender_rules.has(StatIdI32::FlagFallingSunStyle),
-        defense_penetrates_early(defender, echo.is_ranged, shield && (!echo.is_ranged || shield_bonus != 0)), rng);
+    let (defense_die, _, other_defense_die) = roll_defense(
+        sides, defender_rules.has(StatIdI32::FlagFallingSunStyle),
+        defense_penetrates_early(defender, echo.is_ranged, shield && (!echo.is_ranged || shield_bonus != 0)),
+        !echo.is_ranged && defender_rules.has(StatIdI32::FlagTwinVigilStyle), rng,
+    );
     let roll = AttackRollBreakdown {
         fumble_rolls: None,
         attack_die,
         defense_die,
+        other_defense_die,
         attack_bonus,
         range_mod: range_mod.unwrap_or(0),
         defense_base,
@@ -364,31 +368,32 @@ pub(crate) fn resolve_style_strike_chain(
     ) else {
         return Vec::new();
     };
-    if first.hit || !has_evonia(&combatants[defender_idx]) { return vec![first]; }
-    let mut extra = resolve_evonia_counters(
-        combatants,
-        attacker_idx,
-        defender_idx,
-        !first.hit,
-        None,
-        distance_ft + first.knockback_ft,
-        now,
-        rng,
+    let mut extra = resolve_style_replies(
+        combatants, None, Some(&first), distance_ft, now, rng,
     );
     let mut results = vec![first];
     results.append(&mut extra);
     results
 }
 
-fn has_evonia(actor: &Combatant) -> bool {
-    actor.combat_flag_active(StatIdI32::FlagLeftHandOfEvoniaStyle)
+fn style_reply(actors: &[Combatant], strike: &CounterAttackOutcome) -> Option<(usize, usize, WeaponSlot)> {
+    if strike.hit || strike.is_ranged {
+        return None;
+    }
+    let parrier = strike.defender_idx;
+    let slot = if strike.roll.both_defenses_win() {
+        WeaponSlot::Primary
+    } else if actors[parrier].combat_flag_active(StatIdI32::FlagLeftHandOfEvoniaStyle) {
+        WeaponSlot::Secondary
+    } else {
+        return None;
+    };
+    Some((parrier, strike.attacker_idx, slot))
 }
 
-fn resolve_evonia_counters(
+fn resolve_style_replies(
     combatants: &mut [Combatant],
-    attacker_idx: usize,
-    defender_idx: usize,
-    melee_miss: bool,
+    extra_parry: Option<(usize, usize, WeaponSlot)>,
     normal_counter: Option<&CounterAttackOutcome>,
     mut distance_ft: f32,
     now: f32,
@@ -397,32 +402,25 @@ fn resolve_evonia_counters(
     let mut pending = std::collections::VecDeque::new();
     if let Some(counter) = normal_counter {
         distance_ft += counter.knockback_ft;
-        if !counter.hit && !counter.is_ranged {
-            pending.push_back((counter.defender_idx, counter.attacker_idx));
-        }
+        pending.extend(style_reply(combatants, counter));
     }
-    if melee_miss {
-        pending.push_back((defender_idx, attacker_idx));
-    }
+    pending.extend(extra_parry);
     let mut outcomes = Vec::new();
-    while let Some((parrier, opponent)) = pending.pop_front() {
-        if combatants[parrier].apply_i32(StatIdI32::FlagLeftHandOfEvoniaStyle, 0) <= 0 {
-            continue;
-        }
+    while let Some((parrier, opponent, slot)) = pending.pop_front() {
         if let Some(counter) = resolve_style_strike(
             combatants,
             parrier,
             opponent,
-            WeaponSlot::Secondary,
+            slot,
             distance_ft,
             now,
             rng,
         ) {
             distance_ft += counter.knockback_ft;
-            if !counter.hit {
-                pending.push_back((opponent, parrier));
-            }
+            pending.extend(style_reply(combatants, &counter));
             outcomes.push(counter);
+            // Bound instantaneous exchanges between two effectively unhittable parriers.
+            if outcomes.len() >= 256 { break; }
         }
     }
     outcomes
@@ -858,6 +856,24 @@ pub(super) fn equipment_roll(sides: i32, falling_sun: bool, masterwork: bool, rn
         total += face - 1;
     }
     (total, first)
+}
+
+/// Roll the dice only. One-shot bonuses are spent once per incoming attack.
+/// Keep the natural face paired with its full penetrating result.
+pub(super) fn roll_defense(
+    sides: i32,
+    falling_sun: bool,
+    masterwork: bool,
+    twin_vigil: bool,
+    rng: &mut impl Rng,
+) -> (i32, i32, Option<i32>) {
+    let first = equipment_roll(sides, falling_sun, masterwork, rng);
+    if !twin_vigil {
+        return (first.0, first.1, None);
+    }
+    let second = equipment_roll(sides, falling_sun, masterwork, rng);
+    let (best, other) = if second > first { (second, first) } else { (first, second) };
+    (best.0, best.1, Some(other.0))
 }
 
 pub(crate) fn defense_penetrates_early(defender: &Combatant, ranged: bool, using_shield: bool) -> bool {
@@ -1721,7 +1737,10 @@ fn resolve_eyesmite(
             .offensive_dualwielding_defense_penalty,
     );
     let attack_die = penetrating_roll(20, rng);
-    let defense_die = equipment_roll(defense_sides, false, defense_penetrates_early(defender, false, shield_active), rng).0;
+    let (defense_die, _, other_defense_die) = roll_defense(
+        defense_sides, false, defense_penetrates_early(defender, false, shield_active),
+        defender.combat_flag_active(StatIdI32::FlagTwinVigilStyle), rng,
+    );
     let attack_roll = attack_die + attack_bonus;
     let defense_roll = defense_die + defense_mod + weapon_defense_bonus + shield_defense_bonus;
     let eye_target = defense_roll
@@ -1735,6 +1754,7 @@ fn resolve_eyesmite(
         fumble_rolls: None,
         attack_die,
         defense_die,
+        other_defense_die,
         attack_bonus,
         range_mod: 0,
         defense_base: defense_mod,
@@ -1874,6 +1894,7 @@ const STRIKE_RULES: u64 = StatIdI32::FlagHammererStyle.bit()
     | StatIdI32::FlagOnePathCrushingStyle.bit()
     | StatIdI32::FlagDefiant.bit()
     | StatIdI32::FlagLeftHandOfEvoniaStyle.bit()
+    | StatIdI32::FlagTwinVigilStyle.bit()
     | StatIdI32::FlagPilgrimsPathStyle.bit()
     | StatIdI32::FlagReaperOfTermonStyle.bit();
 
@@ -2195,8 +2216,10 @@ fn resolve_counter_attack_with_rules<const STYLES: bool>(
             .maneuvers
             .offensive_dualwielding_defense_penalty,
     );
-    let (defense_die, defense_first) = equipment_roll(defense_sides, defender_falling_sun,
-        defense_penetrates_early(defender, false, shield_active), rng);
+    let (defense_die, defense_first, other_defense_die) = roll_defense(
+        defense_sides, defender_falling_sun, defense_penetrates_early(defender, false, shield_active),
+        defender_rules.has(StatIdI32::FlagTwinVigilStyle), rng,
+    );
     let attack_bonus_total = attack_bonus + attacker_regenstat_bonus
         - attacker_fight_defensively_penalty
         - tactical_attack_penalty
@@ -2207,6 +2230,7 @@ fn resolve_counter_attack_with_rules<const STYLES: bool>(
         fumble_rolls: fumble_choice(attack_first, weapon_profile.as_ref().is_some_and(|w| w.choose_fumble), rng),
         attack_die,
         defense_die,
+        other_defense_die,
         attack_bonus: attack_bonus_total,
         range_mod: 0,
         defense_base: defense_mod,
@@ -2706,6 +2730,7 @@ fn resolve_attack_with_rules<const STYLES: bool>(
             fumble_rolls: None,
             attack_die: 0,
             defense_die: 0,
+            other_defense_die: None,
             attack_bonus: attack_profile.attack_bonus + attacker_regenstat_bonus,
             range_mod,
             defense_base: 0,
@@ -2919,8 +2944,11 @@ fn resolve_attack_with_rules<const STYLES: bool>(
             attack_roll = attack_roll.min(cap);
         }
     }
-    let (defense_die, defense_first) = equipment_roll(defense_sides, defender_falling_sun,
-        defense_penetrates_early(&combatants[defender_idx], is_ranged, if is_ranged { use_shield_for_ranged } else { shield_active }), rng);
+    let (defense_die, defense_first, other_defense_die) = roll_defense(
+        defense_sides, defender_falling_sun,
+        defense_penetrates_early(&combatants[defender_idx], is_ranged, if is_ranged { use_shield_for_ranged } else { shield_active }),
+        !is_ranged && defender_rules.has(StatIdI32::FlagTwinVigilStyle), rng,
+    );
     let defense_roll = defense_die
         + defense_mod_used
         + weapon_defense_bonus
@@ -2935,6 +2963,7 @@ fn resolve_attack_with_rules<const STYLES: bool>(
         fumble_rolls: fumble_choice(attack_first, weapon.choose_fumble, rng),
         attack_die,
         defense_die,
+        other_defense_die,
         attack_bonus,
         range_mod,
         defense_base: defense_mod_used,
@@ -3394,6 +3423,12 @@ fn resolve_attack_with_rules<const STYLES: bool>(
                 1,
                 rng,
             ));
+        } else if roll.both_defenses_win() {
+            // Keep perfect-defense benefits above. A double win upgrades a
+            // near-perfect punch to a polearm strike, never a second counter.
+            counter_attack = resolve_style_strike(
+                combatants, defender_idx, attacker_idx, WeaponSlot::Primary, distance_ft, now, rng,
+            );
         } else if defense_first >= near_perfect_min && defense_first < 20 && near_in_reach {
             if combatants[defender_idx].sheet.defense.eyesmite {
                 counter_attack = Some(resolve_eyesmite(
@@ -3496,13 +3531,13 @@ fn resolve_attack_with_rules<const STYLES: bool>(
     }
 
     let defender_hp_after = combatants[defender_idx].state.hp;
-    let evonia = STYLES && possible.has(StatIdI32::FlagLeftHandOfEvoniaStyle);
-    let parry = evonia && !hit && !is_ranged && has_evonia(&combatants[defender_idx]);
-    let counter_parry = evonia && counter_attack.as_ref().is_some_and(|c|
-        !c.hit && !c.is_ranged && has_evonia(&combatants[c.defender_idx]));
-    let additional_counters = if parry || counter_parry {
-        resolve_evonia_counters(combatants, attacker_idx, defender_idx, !hit && !is_ranged,
-            counter_attack.as_ref(), distance_ft, now, rng)
+    let additional_counters = if STYLES && (possible.has(StatIdI32::FlagLeftHandOfEvoniaStyle)
+        || possible.has(StatIdI32::FlagTwinVigilStyle))
+    {
+        let extra_parry = (!hit && !is_ranged
+            && combatants[defender_idx].combat_flag_active(StatIdI32::FlagLeftHandOfEvoniaStyle))
+            .then_some((defender_idx, attacker_idx, WeaponSlot::Secondary));
+        resolve_style_replies(combatants, extra_parry, counter_attack.as_ref(), distance_ft, now, rng)
     } else { Vec::new() };
     let trauma_applied = trauma_seconds.is_some();
     AttackOutcome {

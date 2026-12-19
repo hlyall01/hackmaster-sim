@@ -18,6 +18,13 @@ The conditional +4 weapon defense for a two-handed weapon, a two-handed grip, or
 - A weapon in either hand makes the opponent armed. An unarmed weapon or a shield alone does not; Quiet River users remain unarmed.
 - Ranged and unarmed attacks do not gain this bonus. Called-shot aiming delays are added normally. This bonus does not stack with the faster recovery against trauma-incapacitated opponents.
 
+### Twin Vigil
+- Requires polearm proficiency and an equipped polearm. This trained style has no BP cost.
+- Forgo regular attacks, including the opening strike. For each incoming melee attack, roll Defense twice with the same modifiers. Keep the higher total and its natural die face. Spend any ready weapon Defense bonus only once.
+- If both totals strictly exceed the attack total, immediately counter with the polearm if the attacker is within reach. A tie on either roll does not qualify.
+- Resolve at most one counter per incoming attack. A perfect defense retains its normal benefits. A double win uses the polearm in place of a near-perfect punch. If only the higher roll wins, it can still earn a normal perfect or near-perfect counter.
+- Ranged defense is unchanged.
+
 ### Quiet River
 - Deal half damage, but ignore all DR (natural, armor, shield, or otherwise), including on shield hits.
 - While not wearing armor or using a shield, bare-hand base defense is d20p, base shield damage is half the standard dice plus normal modifiers, and unarmed defense mastery is doubled.

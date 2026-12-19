@@ -339,6 +339,7 @@ fn strike(actors: &mut [Combatant], time: u32, hit: bool, damage: i32) {
         fumble_rolls: None,
         attack_die: 10,
         defense_die: 10,
+        other_defense_die: None,
         attack_bonus: 100,
         range_mod: 0,
         defense_base: -100,
@@ -667,6 +668,23 @@ fn additional_echoes_use_intervals_and_cumulative_defense_even_after_misses() {
     }
     assert_eq!(defense_totals[1], defense_totals[0] + 2);
     assert_eq!(defense_totals[2], defense_totals[0] + 4);
+}
+
+#[test]
+fn twin_vigil_distinguishes_melee_and_ranged_echoes() {
+    for ranged in [false, true] {
+        let mut actors = [caster(), target()];
+        actors[1].sheet.modifiers.add_i32(StatIdI32::FlagTwinVigilStyle, ModifierOpI32::Set(1));
+        arm(&mut actors[0]);
+        strike(&mut actors, 2, true, 20);
+        let mut echo = take_due_echoes(&mut actors, 12).remove(0).1;
+        echo.is_ranged = ranged;
+        actors[0].sheet.offense.attack_bonus = -1000;
+        let (attack, _) = super::combat::resolve_echo(&mut actors, 0, &echo, 1.0, 12, &mut rng()).unwrap();
+        assert!(!attack.hit);
+        assert_eq!(attack.roll.other_defense_total().is_some(), !ranged);
+        assert_eq!(attack.roll.both_defenses_win(), !ranged);
+    }
 }
 
 #[test]

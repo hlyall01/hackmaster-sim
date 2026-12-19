@@ -412,6 +412,27 @@ fn pugilism_channels_attacks_and_stops_cleanly() {
 }
 
 #[test]
+fn twin_vigil_defends_against_summoned_melee_attacks_and_only_counters_in_reach() {
+    for distance in [1.0, 50.0] {
+        let mut sim = arena("pugilism", distance, SpellCastAi::Manual);
+        sim.combatants[0].magic.fist_attack = -1000;
+        sim.combatants[1].sheet.modifiers.add_i32(
+            StatIdI32::FlagTwinVigilStyle, crate::core::sim::ModifierOpI32::Set(1),
+        );
+        sim.combatants[1].state.next_attack_time_primary = Some(0.0);
+        let request = SpellRequest::from_loadout("pugilism", &sim.combatants[0].magic.loadout).unwrap();
+        sim.cast_spell(0, request).unwrap();
+        sim.elapsed_seconds = 2;
+        sim.advance_spellcasting();
+        let counters = sim.combat_events.iter().filter(|e|
+            e.attacker_idx == 1 && matches!(e.kind, CombatEventKind::Attack(_))
+        ).count();
+        assert_eq!(counters, usize::from(distance == 1.0));
+        assert_eq!(sim.combatants[1].state.next_attack_time_primary, Some(0.0));
+    }
+}
+
+#[test]
 fn fist_damage_is_reflected_only_up_to_remaining_hand_hp() {
     let mut sim = arena("pugilism", 50.0, SpellCastAi::Manual);
     let request = SpellRequest::from_loadout("pugilism", &sim.combatants[0].magic.loadout).unwrap();

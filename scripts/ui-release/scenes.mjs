@@ -233,6 +233,9 @@ export async function captureScenes(page, shot) {
       await capture('rose-of-arach', 'Talents · Rose of Arach', editor);
       if (searchY !== undefined) {
         await page.keyboard.press('Control+a');
+        await page.keyboard.type('Twin Vigil');
+        await capture('twin-vigil-talent', 'Talents · Twin Vigil', editor);
+        await page.keyboard.press('Control+a');
         await page.keyboard.press('Backspace');
         await click(editor.x + 16, editor.y + 79);
       }
@@ -398,6 +401,37 @@ export async function captureScenes(page, shot) {
   await primary(legacy?503:393, 'Derived');
   await capture('called-shot-derived', 'Derived · called-shot delay and armor threshold', editor);
 
+  // Use the same halberd fighter on the previous release, which lacks this style.
+  try {
+    await page.route('**/api/roster/own', async route => {
+      const document = await page.evaluate(() => window.uiReleaseCharacter);
+      Object.assign(document.player, {
+        name: 'Halberd guard', weapon_id: 'Halberd', shield_id: 'None', two_hand_grip: true,
+        offhand_weapon_id: null, ranged_weapon_setup: null, called_shot: false, npc_preset: null,
+        talents: [{id: 'twin_vigil', rank: 1}], default_weapon_style_ids: ['twin_vigil'],
+        proficiencies: ['Halberd'], tactical_policy: {enabled: false, rules: []},
+      });
+      await route.fulfill({json: {id: 'own', name: 'Halberd guard', is_owner: 1, can_edit: 1, version: 1, document}});
+    }, {times: 1});
+    await page.evaluate(() => window.hackmasterCloud.action(0, 'load', 'own'));
+    await page.waitForFunction(() => window.uiReleaseCharacter?.player.name === 'Halberd guard', null, {timeout: 5000});
+    await primary(148, 'Combat maneuvers');
+    await capture('twin-vigil-style', 'Twin Vigil · weapon style', styleClip);
+    await primary(legacy?503:393, 'Derived');
+    await capture('twin-vigil-defense', 'Twin Vigil · melee defense', editor);
+    if (legacy) await primary(238, 'Macros');
+    else {
+      await primary(445, 'Tools');
+      await secondary(32, 'Macros');
+    }
+    await capture('twin-vigil-macro', 'Twin Vigil · both defense rolls',
+      {x:editor.x, y:editor.y+93, width:615, height:195});
+    await click(292,11);
+    for (let i = 0; i < 20; i++) await click(355,11);
+    await capture('twin-vigil-log', 'Twin Vigil · combat log', {x:1216, y:23, width:224, height:970});
+  } catch (error) {
+    console.warn('::warning::Twin Vigil capture: '+error.message);
+  }
   await page.goto('https://feature.sim-gui.com/');
   await page.locator('#request-submit:enabled').waitFor();
   await capture('requests', 'Feature requests');

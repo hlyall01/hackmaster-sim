@@ -1072,6 +1072,7 @@ impl SimState {
                 let _ = self.combatants[caster].stop_channeling(self.elapsed_seconds);
                 continue;
             }
+            let mut counter = None;
             if self.elapsed_seconds >= fists.next_attack {
                 self.refresh_intimidation();
                 if let Some(target) = self.nearest_spell_enemy(caster, fists.spell.range) {
@@ -1091,13 +1092,22 @@ impl SimState {
                     };
                     let defender = &self.combatants[target];
                     let masterwork = crate::core::sim::combat::defense_penetrates_early(defender, false, defender.state.shield_intact);
-                    let defense = crate::core::sim::combat::equipment_roll(preview.melee_die, false, masterwork, &mut self.rng).0
-                        + preview.melee_bonus
-                        + shield
-                        + self.combatants[target]
-                            .state
-                            .magic
-                            .defense_penalty(self.combatants[target].magic.talents);
+                    let (die, _, other) = crate::core::sim::combat::roll_defense(
+                        preview.melee_die, false, masterwork,
+                        defender.combat_flag_active(StatIdI32::FlagTwinVigilStyle), &mut self.rng,
+                    );
+                    let bonus = preview.melee_bonus + shield
+                        + defender.state.magic.defense_penalty(defender.magic.talents);
+                    let defense = die + bonus;
+                    if other.is_some_and(|lower| lower + bonus > attack) {
+                        counter = Some(target);
+                    }
+                    if let Some(lower) = other && self.log_events {
+                        self.effect_message(target, format!(
+                            "Twin Vigil against {} (attack {attack}, defense {defense} kept, {} dropped)",
+                            fists.spell.name, lower + bonus,
+                        ));
+                    }
                     if attack > defense {
                         let count = fists.hp.iter().filter(|hp| **hp > 0).count() as u32;
                         let EffectRule::SummonMelee {
@@ -1145,6 +1155,10 @@ impl SimState {
                 }
             }
             self.combatants[caster].state.magic.fists = Some(fists);
+            if let Some(target) = counter {
+                // Put the summon back first so a hit can interrupt its channel.
+                self.resolve_style_counter(target, caster);
+            }
             self.retaliate_against_fists(caster);
         }
         if bulk && count != 0 {
@@ -1166,6 +1180,7 @@ impl SimState {
         if actor.state.hp <= 0
             || actor.state.trauma_remaining_seconds > 0
             || actor.sheet.maneuvers.passive
+            || actor.combat_flag_active(StatIdI32::FlagTwinVigilStyle)
             || !actor.magic_can_attack(WeaponSlot::Primary, now)
             || actor.sheet.offense.weapon.range_bands_feet.is_some()
             || self

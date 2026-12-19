@@ -127,6 +127,7 @@ pub(super) fn new_style_proficiency(id: &str, context: &TalentContext<'_>) -> Op
         TALENT_ID_ONE_PATH => has_weapon_matching(context, is_one_path_weapon),
         TALENT_ID_ROSE_OF_ARACH => has_hacking_melee_proficiency(context),
         TALENT_ID_PILGRIMS_PATH => has_any_weapon_name_proficiency(context, &["Staff"]),
+        TALENT_ID_TWIN_VIGIL => has_weapon_group_proficiency(context, WeaponGroup::Polearms),
         TALENT_ID_REAPER_OF_TERMON => {
             has_any_weapon_name_proficiency(context, &["Scythe", "Sickle"])
         }

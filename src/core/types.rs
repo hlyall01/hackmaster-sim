@@ -454,6 +454,7 @@ pub enum TalentEffect {
     LeftHandOfEvoniaStyle,
     OnePathStyle,
     PilgrimsPathStyle,
+    TwinVigilStyle,
     ReaperOfTermonStyle,
     RoseOfArachStyle,
     WhistlingWindStyle,

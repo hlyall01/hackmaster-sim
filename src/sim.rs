@@ -17,11 +17,11 @@ pub fn format_combat_event(event: &CombatEvent, combatants: &[Combatant]) -> Str
                 format!("{attacker_name} (Aggressive Attack)")
             } else { attacker_name.to_string() };
             if attack.source == AttackSource::EchoStrike {
+                let defense = format_defense_totals(&attack.roll);
                 return format!(
-                    "{attacker_name} Echo Strike vs {defender_name}: {} (attack {}, defense {}, wound {})",
+                    "{attacker_name} Echo Strike vs {defender_name}: {} (attack {}, defense {defense}, wound {})",
                     if attack.hit { "hit" } else { "miss" },
                     attack.roll.attack_total,
-                    attack.roll.defense_total,
                     attack.damage
                 );
             }
@@ -155,6 +155,13 @@ pub fn format_combat_event_line(event: &CombatEvent, combatants: &[Combatant]) -
     )
 }
 
+fn format_defense_totals(roll: &AttackRollBreakdown) -> String {
+    match roll.other_defense_total() {
+        Some(other) => format!("{} kept, {other} dropped (Twin Vigil)", roll.defense_total),
+        None => roll.defense_total.to_string(),
+    }
+}
+
 fn format_attack_roll(roll: &AttackRollBreakdown) -> String {
     let mut atk_parts = vec![
         format!("d20 {}", roll.attack_die),
@@ -175,7 +182,7 @@ fn format_attack_roll(roll: &AttackRollBreakdown) -> String {
     if roll.shield_defense_bonus != 0 {
         def_parts.push(format!("shield {}", roll.shield_defense_bonus));
     }
-    let def = format!("def {} ({})", roll.defense_total, def_parts.join(" + "));
+    let def = format!("def {} ({})", format_defense_totals(roll), def_parts.join(" + "));
 
     format!("{atk} vs {def}")
 }

@@ -192,6 +192,7 @@ fn new_styles_are_trained_and_have_catalog_effects() {
         "left_hand_of_evonia",
         "one_path",
         "pilgrims_path",
+        "twin_vigil",
         "reaper_of_termon",
     ] {
         let style = talents.entries().iter().find(|s| s.id == id).unwrap();
@@ -585,6 +586,182 @@ fn evonia_counters_melee_misses_in_sword_reach_and_stacks_with_normal_counters()
 }
 
 #[test]
+fn twin_vigil_requires_training_and_an_equipped_polearm() {
+    let active = |actor: Combatant| actor.combat_flag_active(StatIdI32::FlagTwinVigilStyle);
+    assert!(active(fixture("twin_vigil", "Glaive", None, |_| {})));
+    assert!(!active(fixture("twin_vigil", "Glaive", None, |p| p.proficiencies.clear())));
+    assert!(!active(fixture("twin_vigil", "Staff", None, |p| {
+        p.proficiencies.push("Halberd".into());
+    })));
+    assert!(!active(fixture("twin_vigil", "Halberd", None, |p| {
+        p.default_weapon_style_ids = Some(vec![]);
+    })));
+}
+
+#[test]
+fn twin_vigil_keeps_the_better_roll_and_counters_once_even_on_a_perfect_defense() {
+    let mut defender = fixture("twin_vigil", "Glaive", None, |p| p.two_hand_grip = true);
+    defender.sheet.defense.defense_mod = 3;
+    defender.sheet.offense.attack_bonus = -100;
+    defender.state.next_attack_time_primary = Some(50.0);
+    let mut seen = [false; 3];
+    for seed in 0..150 {
+        let mut dice = StdRng::seed_from_u64(seed);
+        let attack = combat::equipment_roll(20, false, false, &mut dice).0;
+        let first = combat::equipment_roll(20, false, false, &mut dice);
+        let second = combat::equipment_roll(20, false, false, &mut dice);
+        let (high, natural) = first.max(second);
+        let low = first.min(second).0;
+        if high == low {
+            continue;
+        }
+        // Same +3 base and ready +4 weapon defense on both rolls. Vary
+        // the attack total to get a double win, a low tie, and a high tie.
+        for total in [low + 6, low + 7, high + 7] {
+            let mut attacker = target();
+            attacker.sheet.offense.attack_bonus = total - attack;
+            let mut actors = [attacker, defender.clone()];
+            let event = resolve_attack(
+                &mut actors, 0, 1, 0, false, 4.0, AttackMode::Normal,
+                WeaponSlot::Primary, 0.0, None, &mut StdRng::seed_from_u64(seed),
+            );
+            assert_eq!(event.roll.attack_total, total);
+            assert_eq!(event.roll.defense_die, high);
+            assert_eq!(event.roll.defense_total, high + 7);
+            assert_eq!(event.roll.other_defense_total(), Some(low + 7));
+            assert_eq!(event.hit, total == high + 7);
+            let both = total < low + 7;
+            let ordinary = !event.hit && natural >= 19;
+            assert_eq!(event.counter_attack.is_some(), both || ordinary);
+            assert!(event.additional_counters.is_empty());
+            if both {
+                let counter = event.counter_attack.unwrap();
+                assert_eq!((counter.attacker_idx, counter.defender_idx), (1, 0));
+                assert_eq!(counter.weapon_slot, WeaponSlot::Primary);
+                assert!(matches!(counter.damage_source.describe(),
+                    DamageSource::Weapon { name, .. } if name == "Glaive"));
+                seen[match natural { 20 => 2, 19 => 1, _ => 0 }] = true;
+            }
+            if !event.hit {
+                assert_eq!(actors[1].state.next_attack_time_primary, Some(50.0));
+            }
+            assert_eq!(actors[1].state.weapon_defense_spent, !(both || ordinary));
+        }
+    }
+    assert_eq!(seen, [true; 3], "ordinary, near-perfect and perfect double wins");
+}
+
+#[test]
+fn twin_vigil_is_melee_only_and_checks_actual_polearm_reach() {
+    let mut guard = fixture("twin_vigil", "Halberd", None, |_| {});
+    guard.sheet.defense.defense_mod = 100;
+    let reach = guard.effective_reach();
+    for (ranged, distance) in [(false, reach), (false, reach + 0.1), (true, reach)] {
+        let mut actors = [target(), guard.clone()];
+        let outcome = resolve_attack(
+            &mut actors, 0, 1, 0, ranged, distance, AttackMode::Normal,
+            WeaponSlot::Primary, 0.0, None, &mut StdRng::seed_from_u64(1),
+        );
+        assert_eq!(outcome.roll.other_defense_total().is_some(), !ranged);
+        assert_eq!(outcome.counter_attack.is_some(), !ranged && distance <= reach);
+        assert!(outcome.additional_counters.is_empty());
+    }
+}
+
+#[test]
+fn twin_vigil_never_initiates_combat_or_counts_skipped_swings() {
+    let guard = fixture("twin_vigil", "Halberd", None, |p| p.hold_at_bay = true);
+    let mut enemy = target();
+    enemy.team_id = 1;
+    enemy.sheet.maneuvers.passive = true;
+    let config = SimConfig::new(1.0, 1.0);
+    let actors = vec![guard, enemy];
+    let mut sim = SimState::new(config);
+    sim.reset_with_combatants(actors.clone());
+    for _ in 0..40 { sim.tick(); }
+    assert!(sim.first_attack_time.is_none());
+    assert!(!sim.combatants[0].state.has_attacked);
+    assert!(!sim.combat_events.iter().any(|e| matches!(e.kind, CombatEventKind::Attack(_))));
+    let bulk = bulk_simulate_with_seed(config, actors, 5, 40, 12);
+    assert_eq!(bulk.detailed.teams[0].attack_attempts, 0);
+}
+
+#[test]
+fn twin_vigil_answers_each_melee_attack_immediately_in_live_and_bulk_combat() {
+    let mut guard = fixture("twin_vigil", "Halberd", None, |_| {});
+    guard.sheet.defense.defense_mod = 100;
+    // Isolate the two-second attack cadence from critical wounds and knockback.
+    guard.sheet.offense.attack_bonus = -100;
+    Arc::make_mut(&mut guard.sheet.offense.weapon).crit_min_roll = 100;
+    let mut enemy = target();
+    enemy.team_id = 1;
+    let weapon = Arc::make_mut(&mut enemy.sheet.offense.weapon);
+    weapon.has_weapon = true;
+    weapon.speed = 2.0;
+    weapon.reach_ft = guard.effective_reach();
+    let config = SimConfig::new(2.0, 1.0);
+    let actors = vec![guard, enemy];
+    let mut sim = SimState::with_rng(config, crate::core::rng::SimRng::from_seed(42));
+    sim.reset_with_combatants(actors.clone());
+    for _ in 0..6 { sim.tick(); }
+    let attacks: Vec<_> = sim.combat_events.iter().filter_map(|event| {
+        let CombatEventKind::Attack(attack) = &event.kind else { return None };
+        if event.attacker_idx == 1 {
+            assert!(attack.roll.both_defenses_win());
+            let log = crate::sim::format_combat_event(event, &sim.combatants);
+            assert!(log.contains("Twin Vigil") && log.contains("kept") && log.contains("dropped"));
+        }
+        Some((event.time, event.attacker_idx))
+    }).collect();
+    assert_eq!(attacks, [(0, 1), (0, 0), (2, 1), (2, 0), (4, 1), (4, 0)], "{:?}", sim.combat_events);
+    let bulk = bulk_simulate_with_seed(config, actors, 5, 6, 42);
+    assert_eq!(bulk.detailed.teams[0].attack_attempts, 15);
+    assert_eq!(bulk.detailed.teams[1].attack_attempts, 15);
+}
+
+#[test]
+fn twin_vigil_can_answer_an_incoming_style_strike() {
+    let mut guard = fixture("twin_vigil", "Halberd", None, |_| {});
+    guard.sheet.defense.defense_mod = 100;
+    let mut actors = [target(), guard];
+    let chain = combat::resolve_style_strike_chain(
+        &mut actors, 0, 1, WeaponSlot::Primary, 1.0, 0.0, &mut StdRng::seed_from_u64(8),
+    );
+    assert_eq!(chain.len(), 2);
+    assert!(chain[0].roll.both_defenses_win());
+    assert_eq!((chain[1].attacker_idx, chain[1].defender_idx), (1, 0));
+}
+
+#[test]
+fn twin_vigil_tactics_can_skip_one_attack_then_resume_on_the_next_due_second() {
+    use crate::core::tactics::{TacticalAction, TacticalCondition, TacticalRule};
+    let guard = fixture("twin_vigil", "Halberd", None, |p| {
+        p.default_weapon_style_ids = Some(vec![]);
+        p.tactical_policy.enabled = true;
+        p.tactical_policy.rules = vec![
+            TacticalRule::new(TacticalAction::NeutralWeaponStyle, vec![
+                TacticalCondition::MyActiveStyle { style_id: "twin_vigil".into(), negated: false },
+            ]),
+            TacticalRule::new(TacticalAction::UseWeaponStyle {
+                style_ids: vec!["twin_vigil".into()],
+            }, vec![TacticalCondition::Always]),
+        ];
+    });
+    let speed = guard.sheet.offense.weapon.speed.ceil() as u32;
+    let mut enemy = target();
+    enemy.team_id = 1;
+    enemy.sheet.maneuvers.passive = true;
+    let mut sim = SimState::new(SimConfig::new(1.0, 1.0));
+    sim.reset_with_combatants(vec![guard, enemy]);
+    for _ in 0..speed { sim.tick(); }
+    assert!(sim.combatants[0].combat_flag_active(StatIdI32::FlagTwinVigilStyle));
+    assert!(!sim.combatants[0].state.has_attacked);
+    sim.tick();
+    assert!(!sim.combatants[0].combat_flag_active(StatIdI32::FlagTwinVigilStyle));
+    assert_eq!(sim.first_attack_time, Some(speed));
+}
+
+#[test]
 fn pilgrim_adds_speed_and_defense_against_melee_and_ranged_attacks() {
     let pilgrim = fixture("pilgrims_path", "Staff", None, |_| {});
     let neutral = fixture("pilgrims_path", "Staff", None, |p| {
@@ -713,6 +890,7 @@ fn reaper_expanded_critical_range_still_requires_a_hit() {
 #[test]
 fn new_style_switches_remove_and_restore_effects_without_changing_hp_or_timers() {
     for (style, primary, secondary, flag) in [
+        ("twin_vigil", "Halberd", None, StatIdI32::FlagTwinVigilStyle),
         (
             "left_hand_of_evonia",
             "Greatsword",

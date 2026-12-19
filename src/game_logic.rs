@@ -132,6 +132,7 @@ const TALENT_ID_UNBREAKABLE_WALL: &str = "unbreakable_wall";
 const TALENT_ID_LEFT_HAND_OF_EVONIA: &str = "left_hand_of_evonia";
 const TALENT_ID_ONE_PATH: &str = "one_path";
 const TALENT_ID_PILGRIMS_PATH: &str = "pilgrims_path";
+const TALENT_ID_TWIN_VIGIL: &str = "twin_vigil";
 const TALENT_ID_ROSE_OF_ARACH: &str = "rose_of_arach";
 const TALENT_ID_REAPER_OF_TERMON: &str = "reaper_of_termon";
 const TALENT_ID_DUELIST: &str = "duelist";
@@ -798,6 +799,7 @@ struct TalentModifiers {
     left_hand_of_evonia_style: bool,
     one_path_style: bool,
     pilgrims_path_style: bool,
+    twin_vigil_style: bool,
     reaper_of_termon_style: bool,
     rose_of_arach_style: bool,
     whistling_wind_style: bool,
@@ -926,6 +928,7 @@ impl Default for TalentModifiers {
             left_hand_of_evonia_style: false,
             one_path_style: false,
             pilgrims_path_style: false,
+            twin_vigil_style: false,
             reaper_of_termon_style: false,
             rose_of_arach_style: false,
             whistling_wind_style: false,
@@ -2158,6 +2161,7 @@ pub fn weapon_style_compatible_with_loadout(
         "gravesend" => matches!(weapon.group, WeaponGroup::Bows | WeaponGroup::Crossbows)
             || offhand.is_some_and(|w| w.group == WeaponGroup::Crossbows),
         TALENT_ID_PILGRIMS_PATH => weapon.name.eq_ignore_ascii_case("staff"),
+        TALENT_ID_TWIN_VIGIL => weapon.group == WeaponGroup::Polearms,
         TALENT_ID_ROSE_OF_ARACH => {
             is_hacking_melee_weapon(weapon)
                 || (offensive_dualwielding && one_handed_offhand && offhand.is_some_and(is_hacking_melee_weapon))
@@ -3371,6 +3375,7 @@ fn resolve_talent_modifiers_with_grants(
                 TalentEffect::LeftHandOfEvoniaStyle => modifiers.left_hand_of_evonia_style = true,
                 TalentEffect::OnePathStyle => modifiers.one_path_style = true,
                 TalentEffect::PilgrimsPathStyle => modifiers.pilgrims_path_style = true,
+                TalentEffect::TwinVigilStyle => modifiers.twin_vigil_style = true,
                 TalentEffect::ReaperOfTermonStyle => modifiers.reaper_of_termon_style = true,
                 TalentEffect::RoseOfArachStyle => modifiers.rose_of_arach_style = true,
                 TalentEffect::WhistlingWindStyle => modifiers.whistling_wind_style = true,
@@ -5012,8 +5017,11 @@ fn defense_display_summary(
             || combatant.sheet.offense.weapon.two_hand_grip) {
         " (+4 on first melee defense, restored by attacking)"
     } else { "" };
-    let melee_die = combat_die_label(combatant, preview.melee_die,
+    let mut melee_die = combat_die_label(combatant, preview.melee_die,
         sim::combat::defense_penetrates_early(combatant, false, shield_bonus.is_some()));
+    if combatant.apply_i32(sim::StatIdI32::FlagTwinVigilStyle, 0) > 0 {
+        melee_die = format!("best of two {melee_die} rolls");
+    }
     let melee_roll_label = if let Some(shield) = shield_bonus {
         format!("Defense roll (melee): {melee_die} + {} + {shield}{weapon_note}", melee_bonus + 4)
     } else {
@@ -6060,6 +6068,12 @@ fn build_combatant_profile(
     if modifiers.pilgrims_path_style && weapon_preset.name.eq_ignore_ascii_case("staff") {
         sheet_modifiers.add_i32(
             sim::StatIdI32::FlagPilgrimsPathStyle,
+            sim::ModifierOpI32::Set(1),
+        );
+    }
+    if modifiers.twin_vigil_style && weapon_preset.group == WeaponGroup::Polearms {
+        sheet_modifiers.add_i32(
+            sim::StatIdI32::FlagTwinVigilStyle,
             sim::ModifierOpI32::Set(1),
         );
     }

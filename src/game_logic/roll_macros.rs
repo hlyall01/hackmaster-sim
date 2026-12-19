@@ -535,11 +535,15 @@ impl MacroState {
         let ranged_defense = self.defence_mode != DefenceMode::Melee;
         let using_shield = if ranged_defense { d.ranged_uses_shield } else { c.state.shield_intact };
         let defence_die = roll_die(sides, combat::defense_penetrates_early(&c, ranged_defense, using_shield));
-        let defence = labelled(
-            format!("{defence_die}{defence_bonus:+}"),
-            "Defence",
-            &defence_labels,
-        );
+        let expression = format!("{defence_die}{defence_bonus:+}");
+        let defence = if !ranged_defense && c.apply_i32(StatIdI32::FlagTwinVigilStyle, 0) > 0 {
+            // Keep both totals visible so the player can check the lower one for a counter.
+            format!("[[{expression}]] {}", labelled(
+                expression.clone(), "Twin Vigil · keep higher, counter if both beat attack", &defence_labels,
+            ))
+        } else {
+            labelled(expression, "Defence", &defence_labels)
+        };
         let modifiers = self.damage_modifiers();
         let damage_aggressive =
             modifiers.aggressive && !ranged && !weapon.use_jab && aggressive_compatible(&c);
@@ -650,6 +654,20 @@ mod tests {
         w.damage_expr_cache = DamageExprCache::new("2d6p");
         c
     }
+    #[test]
+    fn twin_vigil_shows_two_independent_melee_totals_with_the_same_modifiers() {
+        let mut guard = actor();
+        guard.sheet.modifiers.add_i32(StatIdI32::FlagTwinVigilStyle, ModifierOpI32::Set(1));
+        let mut session = MacroSession::default();
+        session.adjust(Modifier::GiveGround, true);
+        let defense = session.copy(RollKind::Defence, &guard, &guard).unwrap();
+        assert!(defense.starts_with("[[1d20!p+8]] [[1d20!p+8]] Twin Vigil"), "{defense}");
+        session.state.defence_mode = DefenceMode::RangedStationary;
+        let ranged = session.copy(RollKind::Defence, &guard, &guard).unwrap();
+        assert_eq!(ranged.matches("[[").count(), 1);
+        assert!(!ranged.contains("Twin Vigil"));
+    }
+
     #[test]
     fn later_defence_toggle_is_manual_and_only_changes_melee_defence() {
         for dual_wield in [false, true] {

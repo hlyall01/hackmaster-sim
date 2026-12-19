@@ -60,6 +60,7 @@ pub enum StatIdI32 {
     FlagReaperOfTermonStyle,
     FlagChronoblurSpell,
     FlagStreamlineSpell,
+    FlagTwinVigilStyle,
 }
 
 impl StatIdI32 {

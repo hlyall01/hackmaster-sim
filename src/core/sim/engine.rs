@@ -1140,6 +1140,7 @@ impl SimState {
                 if evaded {
                     self.apply_precognition_evasion(echo.target, evasion);
                 }
+                let counter = attack.roll.both_defenses_win();
                 self.record_attack_metrics(RecordedAttackMetrics {
                     damage_source: ImpactSource::Echo,
                     attacker_idx: caster,
@@ -1172,6 +1173,9 @@ impl SimState {
                     };
                     self.last_event = Some(event.clone());
                     self.combat_events.push(event);
+                }
+                if counter {
+                    self.resolve_style_counter(echo.target, caster);
                 }
             }
         }
@@ -1710,6 +1714,13 @@ impl SimState {
         if pursued
             && self.combatants[defender_idx].apply_i32(StatIdI32::FlagPilgrimsPathStyle, 0) > 0
         {
+            self.resolve_style_counter(defender_idx, attacker_idx);
+        }
+        true
+    }
+
+    fn resolve_style_counter(&mut self, defender_idx: usize, attacker_idx: usize) {
+        if defender_idx != attacker_idx {
             let distance = self
                 .distance_between(attacker_idx, defender_idx)
                 .unwrap_or(f32::INFINITY);
@@ -1767,7 +1778,6 @@ impl SimState {
                 }
             }
         }
-        true
     }
 
     fn incoming_attack_cancelled(
@@ -2248,7 +2258,11 @@ impl SimState {
                 continue;
             }
             if track_streamline { self.refresh_streamline_coverage(); }
-            if self.combatants[attacker_idx].sheet.maneuvers.passive {
+            let actor = &self.combatants[attacker_idx];
+            // Twin Vigil still moves, reacts, and may switch styles at a due attack.
+            if actor.sheet.maneuvers.passive
+                || (!actor.tactical_policy.enabled && actor.combat_flag_active(StatIdI32::FlagTwinVigilStyle))
+            {
                 self.combatants[attacker_idx].state.clear_attack_timers();
                 continue;
             }
@@ -2475,6 +2489,18 @@ impl SimState {
                 let previous_offhand_aim = self.combatants[attacker_idx].sheet.offense.offhand.as_ref()
                     .map_or(0.0, |o| o.weapon.ranged_styles.aim_seconds());
                 let profile_changed = self.apply_next_attack_tactics(attacker_idx, defender_idx);
+                if self.combatants[attacker_idx].combat_flag_active(StatIdI32::FlagTwinVigilStyle) {
+                    // Keep the next tactical decision on the weapon clock. Passing
+                    // is not an attack and must not refresh weapon defense or log a miss.
+                    self.restore_attack_profile(attacker_idx);
+                    let actor = &mut self.combatants[attacker_idx];
+                    let speed = actor.apply_f32(StatIdF32::WeaponSpeed, actor.sheet.offense.weapon.speed);
+                    actor.state.set_next_attack_time(WeaponSlot::Primary, Some(next_attack + speed.max(1.0)));
+                    if self.hold_at_bay.holder_idx == attacker_idx {
+                        self.hold_at_bay = HoldAtBayState::default();
+                    }
+                    continue;
+                }
                 if profile_changed {
                     let new_offhand_aim = self.combatants[attacker_idx].sheet.offense.offhand.as_ref()
                         .map_or(0.0, |o| o.weapon.ranged_styles.aim_seconds());
@@ -4700,7 +4726,9 @@ impl SimState {
         } else {
             return;
         };
-        if !self.combatants[holder_idx].sheet.maneuvers.hold_at_bay {
+        if !self.combatants[holder_idx].sheet.maneuvers.hold_at_bay
+            || self.combatants[holder_idx].combat_flag_active(StatIdI32::FlagTwinVigilStyle)
+        {
             return;
         }
         let holder_weapon = self.combatants[holder_idx].sheet.offense.weapon.clone();
